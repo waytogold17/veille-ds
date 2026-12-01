@@ -1,0 +1,81 @@
+# Demo asset inventory. Replace with your organisation's products.
+# cpe: "vendor:product" exactly as in NVD CPE 2.3 names.
+# kev_vendor / kev_product: substrings of the CISA KEV vendorProject / product fields.
+# keywords: words matched in CERT-FR titles.
+
+[[asset]]
+id = "moveit"
+name = "Échange de fichiers (MOVEit Transfer)"
+cpe = ["progress:moveit_transfer"]
+kev_vendor = ["progress"]
+kev_product = ["moveit transfer"]
+keywords = ["moveit"]
+exposure = "Internet"
+criticality = "Haute"
+data = ["Données personnelles", "Données financières"]
+
+[[asset]]
+id = "panos"
+name = "Pare-feu périmétrique (Palo Alto PAN-OS)"
+cpe = ["paloaltonetworks:pan-os"]
+kev_vendor = ["palo alto"]
+kev_product = ["pan os"]
+keywords = ["palo alto", "pan os", "globalprotect"]
+exposure = "Internet"
+criticality = "Haute"
+data = ["Identifiants et secrets"]
+
+[[asset]]
+id = "netscaler"
+name = "Passerelle d'accès distant (Citrix NetScaler)"
+cpe = ["citrix:netscaler_application_delivery_controller", "citrix:netscaler_gateway"]
+kev_vendor = ["citrix"]
+kev_product = ["netscaler"]
+keywords = ["netscaler", "citrix"]
+exposure = "Internet"
+criticality = "Haute"
+data = ["Identifiants et secrets"]
+
+[[asset]]
+id = "fortigate"
+name = "VPN SSL agences (Fortinet FortiOS)"
+cpe = ["fortinet:fortios"]
+kev_vendor = ["fortinet"]
+kev_product = ["fortios"]
+keywords = ["fortinet", "fortios", "fortigate"]
+exposure = "Internet"
+criticality = "Haute"
+data = ["Identifiants et secrets"]
+
+[[asset]]
+id = "openssh"
+name = "Serveurs Linux (OpenSSH)"
+cpe = ["openbsd:openssh"]
+kev_vendor = ["openbsd", "openssh"]
+kev_product = ["openssh"]
+keywords = ["openssh"]
+exposure = "Interne"
+criticality = "Moyenne"
+data = ["Données personnelles"]
+
+[[asset]]
+id = "xz"
+name = "Distributions Linux (xz/liblzma)"
+cpe = ["tukaani:xz"]
+kev_vendor = ["tukaani"]
+kev_product = ["xz"]
+keywords = ["xz", "liblzma"]
+exposure = "Interne"
+criticality = "Moyenne"
+data = ["Propriété intellectuelle"]
+
+[[asset]]
+id = "log4j"
+name = "Applications Java métier (Apache Log4j)"
+cpe = ["apache:log4j"]
+kev_vendor = ["apache"]
+kev_product = ["log4j"]
+keywords = ["log4j"]
+exposure = "Internet"
+criticality = "Haute"
+data = ["Données personnelles", "Données de santé"]
