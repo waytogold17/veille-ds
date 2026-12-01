@@ -1,0 +1,7 @@
+# Gitleaks configuration: default rules, plus known-safe test fixtures.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test-only values (fake tokens and low-iteration password hashes)"
+paths = ['''tests/.*''']
