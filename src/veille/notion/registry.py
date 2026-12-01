@@ -116,8 +116,7 @@ def resolve(
     missing = [b.title for b in BASES if b.key not in refs]
     if missing:
         raise RegistryError(
-            f"Missing Notion bases under the parent page: {missing}. "
-            "Run: python scripts/setup_notion.py"
+            f"Missing Notion bases under the parent page: {missing}. Run: python scripts/setup_notion.py"
         )
     save_cache(state_dir, parent_page_id, refs)
     return refs

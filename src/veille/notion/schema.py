@@ -68,6 +68,8 @@ _FIXED_COLORS = {
     "Terminé": "green",
     "Bloqué": "red",
     "En cours": "blue",
+    "Agent": "purple",
+    "Humain": "blue",
 }
 
 
@@ -145,6 +147,7 @@ BASES: tuple[Base, ...] = (
             Prop("Statut validation", "select", VALIDATION_STATUSES),
             Prop("Commentaire relecteur", "rich_text"),
             Prop("Proposé par", "select", PROPOSERS),
+            Prop("Justification agent", "rich_text"),
             Prop("Décidé par", "rich_text"),
             Prop("Décidé le", "date"),
         ),

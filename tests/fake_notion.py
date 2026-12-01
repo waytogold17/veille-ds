@@ -23,9 +23,7 @@ def _id() -> str:
 
 
 def _err(status: int, code: str, message: str) -> httpx.Response:
-    return httpx.Response(
-        status, json={"object": "error", "status": status, "code": code, "message": message}
-    )
+    return httpx.Response(status, json={"object": "error", "status": status, "code": code, "message": message})
 
 
 class FakeNotion:
@@ -51,9 +49,7 @@ class FakeNotion:
         if self.fail_next:
             status = self.fail_next.pop(0)
             headers = {"Retry-After": "0"} if status == 429 else {}
-            return httpx.Response(
-                status, headers=headers, json={"code": "rate_limited", "message": "slow down"}
-            )
+            return httpx.Response(status, headers=headers, json={"code": "rate_limited", "message": "slow down"})
         body = json.loads(request.content) if request.content else {}
         parts = path.strip("/").split("/")[1:]  # drop "v1"
         method = request.method
@@ -94,9 +90,7 @@ class FakeNotion:
 
     def _create_database(self, body: dict) -> httpx.Response:
         if "properties" in body:
-            return _err(
-                400, "validation_error", "properties must be nested under initial_data_source"
-            )
+            return _err(400, "validation_error", "properties must be nested under initial_data_source")
         parent = body.get("parent", {})
         if parent.get("type") != "page_id" or parent.get("page_id") not in self.children:
             return _err(404, "object_not_found", "parent page not shared")
@@ -128,9 +122,7 @@ class FakeNotion:
             "object": "database",
             "id": db_id,
             "title": [{"plain_text": db["title"]}],
-            "data_sources": [
-                {"id": ds, "name": self.data_sources[ds]["title"]} for ds in db["data_sources"]
-            ],
+            "data_sources": [{"id": ds, "name": self.data_sources[ds]["title"]} for ds in db["data_sources"]],
         }
 
     def _ds_obj(self, ds_id: str) -> dict:
@@ -279,9 +271,7 @@ class FakeNotion:
                 for p in rows
                 if "".join(
                     t["text"]["content"]
-                    for t in self.pages[p]["properties"]
-                    .get(flt["property"], {})
-                    .get("rich_text", [])
+                    for t in self.pages[p]["properties"].get(flt["property"], {}).get("rich_text", [])
                 )
                 == wanted
             ]

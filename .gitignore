@@ -17,6 +17,7 @@ htmlcov/
 .env
 .streamlit/secrets.toml
 .veille/
+.veille-demo/
 data/
 
 # OS / IDE

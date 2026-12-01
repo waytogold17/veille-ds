@@ -38,9 +38,7 @@ def test_retries_on_429_then_succeeds(fake, client, sleeps):
 
 def test_gives_up_after_max_retries(fake, sleeps):
     fake.fail_next = [502] * 10
-    c = NotionClient(
-        "t", transport=fake.transport(), min_interval=0, max_retries=2, sleep=sleeps.append
-    )
+    c = NotionClient("t", transport=fake.transport(), min_interval=0, max_retries=2, sleep=sleeps.append)
     with pytest.raises(NotionError) as exc:
         c.retrieve_page("x")
     assert exc.value.status == 502
@@ -59,9 +57,7 @@ def test_transport_errors_are_retried_then_raised(sleeps):
     def boom(request):
         raise httpx.ConnectError("down", request=request)
 
-    c = NotionClient(
-        "t", transport=httpx.MockTransport(boom), min_interval=0, max_retries=1, sleep=sleeps.append
-    )
+    c = NotionClient("t", transport=httpx.MockTransport(boom), min_interval=0, max_retries=1, sleep=sleeps.append)
     with pytest.raises(NotionError) as exc:
         c.retrieve_page("x")
     assert exc.value.code == "transport_error"

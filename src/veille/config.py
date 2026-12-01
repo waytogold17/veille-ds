@@ -3,17 +3,25 @@
 Secrets and identifiers are never hardcoded: they come from environment
 variables, an optional .env file, or Streamlit secrets (in that order of
 precedence: env > .env > st.secrets).
+
+Two independent switches:
+- Notion is used when NOTION_TOKEN and NOTION_PARENT_PAGE_ID are set.
+- VEILLE_OFFLINE=true forces full offline mode: no Notion, and the collector
+  reads fixtures/samples/ instead of the live sources. This is what CI and
+  the demo without network use.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_STATE_DIR = PROJECT_ROOT / ".veille"
 DEFAULT_FIXTURES = PROJECT_ROOT / "fixtures" / "demo.json"
+DEFAULT_SAMPLES = PROJECT_ROOT / "fixtures" / "samples"
+DEFAULT_INVENTORY = PROJECT_ROOT / "fixtures" / "inventory.toml"
 
 _TRUE = {"1", "true", "yes", "on"}
 
@@ -57,11 +65,19 @@ class Settings:
     offline: bool = False
     state_dir: Path = DEFAULT_STATE_DIR
     fixtures_path: Path = DEFAULT_FIXTURES
-    extra: dict[str, str] = field(default_factory=dict)
+    samples_dir: Path = DEFAULT_SAMPLES
+    inventory_path: Path = DEFAULT_INVENTORY
+    nvd_api_key: str | None = None
+    alert_webhook: str | None = None
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "openrouter/auto"
+    ollama_host: str = "http://localhost:11434"
+    ollama_model: str = "llama3.1"
+    llm_enabled: bool = True
 
     @property
     def notion_enabled(self) -> bool:
-        return bool(self.notion_token) and not self.offline
+        return bool(self.notion_token) and bool(self.notion_parent_page_id) and not self.offline
 
     @classmethod
     def load(cls, env_file: Path | None = None) -> Settings:
@@ -70,16 +86,23 @@ class Settings:
             _load_dotenv(env_file or PROJECT_ROOT / ".env"),
             _streamlit_secrets(),
         ]
-        token = _lookup("NOTION_TOKEN", sources)
-        offline_raw = (_lookup("VEILLE_OFFLINE", sources) or "").lower()
-        # No token means we cannot talk to Notion: fall back to offline mode.
-        offline = offline_raw in _TRUE or not token
-        state_dir = Path(_lookup("VEILLE_STATE_DIR", sources) or DEFAULT_STATE_DIR)
-        fixtures = Path(_lookup("VEILLE_FIXTURES", sources) or DEFAULT_FIXTURES)
+
+        def get(name: str, default: str | None = None) -> str | None:
+            return _lookup(name, sources) or default
+
         return cls(
-            notion_token=token,
-            notion_parent_page_id=_lookup("NOTION_PARENT_PAGE_ID", sources),
-            offline=offline,
-            state_dir=state_dir,
-            fixtures_path=fixtures,
+            notion_token=get("NOTION_TOKEN"),
+            notion_parent_page_id=get("NOTION_PARENT_PAGE_ID"),
+            offline=(get("VEILLE_OFFLINE", "") or "").lower() in _TRUE,
+            state_dir=Path(get("VEILLE_STATE_DIR") or DEFAULT_STATE_DIR),
+            fixtures_path=Path(get("VEILLE_FIXTURES") or DEFAULT_FIXTURES),
+            samples_dir=Path(get("VEILLE_SAMPLES") or DEFAULT_SAMPLES),
+            inventory_path=Path(get("VEILLE_INVENTORY") or DEFAULT_INVENTORY),
+            nvd_api_key=get("NVD_API_KEY"),
+            alert_webhook=get("ALERT_WEBHOOK_URL"),
+            openrouter_api_key=get("OPENROUTER_API_KEY"),
+            openrouter_model=get("OPENROUTER_MODEL") or "openrouter/auto",
+            ollama_host=get("OLLAMA_HOST") or "http://localhost:11434",
+            ollama_model=get("OLLAMA_MODEL") or "llama3.1",
+            llm_enabled=(get("VEILLE_LLM", "true") or "true").lower() in _TRUE,
         )

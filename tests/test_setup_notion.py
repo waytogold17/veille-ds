@@ -78,9 +78,7 @@ def test_seed_upserts_and_wires_relations(fake, client):
 def test_registry_resolves_by_title_and_caches(fake, client, tmp_path):
     refs = ensure_bases(client, fake.parent_page_id)
     resolved = resolve(client, fake.parent_page_id, tmp_path)
-    assert {k: v.data_source_id for k, v in resolved.items()} == {
-        k: v.data_source_id for k, v in refs.items()
-    }
+    assert {k: v.data_source_id for k, v in resolved.items()} == {k: v.data_source_id for k, v in refs.items()}
     assert load_cache(tmp_path, fake.parent_page_id) == resolved
     assert load_cache(tmp_path, "00000000000000000000000000000000") is None
 

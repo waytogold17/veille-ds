@@ -148,9 +148,7 @@ def seed(
                 prop = BASES_BY_KEY[target_key].title
                 rel_values[prop] = [page_ids[e] for e in ext_ids]
             if rel_values:
-                client.update_page(
-                    page_ids[record["id"]], build_properties(types_by_key[base.key], rel_values)
-                )
+                client.update_page(page_ids[record["id"]], build_properties(types_by_key[base.key], rel_values))
                 linked += 1
     log(f"[seed]   relations written on {linked} pages")
     return page_ids

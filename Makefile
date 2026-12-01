@@ -1,4 +1,4 @@
-.PHONY: install test lint fmt plan setup seed
+.PHONY: install test lint fmt plan setup seed app run demo
 
 install:
 	pip install -e ".[dev,app]"
@@ -15,10 +15,19 @@ fmt:
 	ruff check --fix .
 
 plan:
-	python scripts/setup_notion.py --dry-run
+	python3 scripts/setup_notion.py --dry-run
 
 setup:
-	python scripts/setup_notion.py
+	python3 scripts/setup_notion.py
 
 seed:
-	python scripts/setup_notion.py --seed
+	python3 scripts/setup_notion.py --seed
+
+app:
+	streamlit run app.py
+
+run:
+	python3 -m veille run
+
+demo:
+	VEILLE_OFFLINE=true VEILLE_STATE_DIR=.veille-demo streamlit run app.py
