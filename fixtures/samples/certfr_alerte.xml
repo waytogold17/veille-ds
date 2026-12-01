@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Offline sample in CERT-FR RSS 2.0 format. Items are synthetic (year 2099) and labelled as such. -->
+<rss version="2.0">
+  <channel>
+    <title>CERT-FR - Alertes de sécurité</title>
+    <link>https://cert.cyber.gouv.fr/alerte/</link>
+    <description>Alertes de sécurité du CERT-FR (exemple hors-ligne)</description>
+    <item>
+      <title>[Exemple hors-ligne] Exploitation active d'une vulnérabilité dans Apache Log4j (CERTFR-2099-ALE-0001)</title>
+      <link>https://cert.cyber.gouv.fr/alerte/CERTFR-2099-ALE-0001/</link>
+      <guid>CERTFR-2099-ALE-0001</guid>
+      <pubDate>Tue, 01 Dec 2026 08:00:00 +0000</pubDate>
+      <description><![CDATA[<p>Le CERT-FR a connaissance de campagnes d'exploitation de la vulnérabilité CVE-2021-44228 affectant Apache Log4j.</p>]]></description>
+    </item>
+  </channel>
+</rss>

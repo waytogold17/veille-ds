@@ -71,8 +71,7 @@ def validate_fixtures(data: dict[str, Any]) -> list[str]:
                     continue
                 if (base.key, target) not in _A_SIDE:
                     errors.append(
-                        f"{record['id']}: relation {base.key}->{target} must be declared "
-                        f"on the '{target}' side"
+                        f"{record['id']}: relation {base.key}->{target} must be declared on the '{target}' side"
                     )
                 for ref in refs:
                     if ids.get(ref) != target:

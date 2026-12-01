@@ -1,115 +1,226 @@
 # veille-ds — Agent de veille CVE & Data Security
 
-Module 5 du cours *Gouvernance des données & cybersécurité* (EPITA, M1 Gouvernance Data & Sécurité).
+[![CI](https://github.com/waytogold17/veille-ds/actions/workflows/ci.yml/badge.svg)](https://github.com/waytogold17/veille-ds/actions/workflows/ci.yml)
 
-Le système fonctionne comme une boucle agentique : un agent collecte (NVD, CISA KEV, EPSS, CERT-FR), un LLM propose des exigences, des contrôles et des risques, puis **un humain décide** dans un cockpit Streamlit. Chaque décision est persistée en local et dans Notion, et tracée dans un journal d'audit chaîné.
+Module 5 du cours *Gouvernance des données & cybersécurité* (EPITA, M1 Gouvernance Data & Sécurité). Projet solo.
 
-> État : **étape 1 livrée** (provisionnement Notion, client API 2025-09-03, données de démo, tests, CI). Voir la [feuille de route](#feuille-de-route).
+Le dépôt livre un **système agentique** de veille, pas un simple tableau de bord :
+
+```
+ NVD 2.0 ─┐
+ CISA KEV ├─> Agent collecteur ──> score CVSS x EPSS x KEV ──> filtre inventaire ──> Textes
+ EPSS     │        (autonome, planifiable)                                            │
+ CERT-FR ─┘                                                                           v
+                                         Agent rédacteur (LLM, garde-fous) ──> Exigences / Contrôles / Risques
+                                                                                  "À valider"
+                                                                                      │
+                         Humain : Valider / Corriger / Rejeter (Streamlit) <──────────┘
+                                         │
+                 store SQLite + journal d'audit chaîné + file de synchro ──> Notion (PATCH /v1/pages)
+```
+
+L'agent propose, **l'humain décide**, et chaque décision est tracée.
+
+## Conformité au sujet
+
+| Exigence du sujet | Où |
+|---|---|
+| 6 bases Notion reliées (Textes, Exigences, Contrôles, Risques, Jurisprudence, Lots d'action) | `scripts/setup_notion.py`, schéma dans `src/veille/notion/schema.py`, 7 relations bidirectionnelles |
+| Exigences : `Statut validation` (À valider / Validée / Corrigée / Rejetée) + `Commentaire relecteur` | idem |
+| Lots d'action : `Responsable`, `Échéance`, `Avancement` | idem |
+| Vue 1 Fil de veille, filtre par gravité | `src/veille/app.py`, `view_feed` |
+| Vue 2 Textes et matrices, vue croisée des 6 bases | `view_matrix` : détail d'un texte, matrice de traçabilité, tableau croisé, trous de couverture |
+| Vue 3 Validation humaine, 3 boutons | `view_validation` → `Veille.decide()` |
+| Vue 4 Pilotage et échéances | `view_pilotage` : retards, avancement, mise à jour des lots, rapport |
+| Boutons → `PATCH /v1/pages/{page_id}` **et** sauvegarde locale | `src/veille/service.py` + `src/veille/notion/sync.py` |
+| Corriger = libellé modifié + Corrigée ; Rejeter = commentaire obligatoire | `Veille.decide()`, testé dans `tests/test_store_service.py` |
+| Preuve que l'action met à jour l'état et le contenu persisté | après chaque clic, l'app affiche la valeur relue dans le store local **et relue dans Notion** après le PATCH ; le journal d'audit garde l'avant et l'après |
 
 ## Démarrage rapide
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev,app]"
-
-# 1. Voir le schéma prévu, sans réseau ni token
-python scripts/setup_notion.py --dry-run
-
-# 2. Créer les 6 bases reliées dans votre Notion, avec les données de démo
-cp .env.example .env        # renseigner NOTION_TOKEN et NOTION_PARENT_PAGE_ID
-python scripts/setup_notion.py --seed
-
-# 3. Tests (100 % hors-ligne)
-pytest
 ```
 
-### Préparer Notion (une fois, environ 2 minutes)
+**Démo sans réseau ni clé** (données de démo + échantillons de sources) :
 
-1. Ouvrez <https://www.notion.so/profile/integrations>, puis **New integration** (type *Internal*). Capacités requises : *Read content*, *Update content*, *Insert content*.
-2. Copiez le secret dans `NOTION_TOKEN`.
-3. Créez une page vide, par exemple « Veille Data Security ». Dans le menu `•••`, allez dans **Connections** et ajoutez l'intégration.
-4. Copiez l'URL de cette page dans `NOTION_PARENT_PAGE_ID`. L'URL complète est acceptée.
-5. Lancez `python scripts/setup_notion.py --seed`.
-
-Le script est **idempotent** : on peut le relancer autant de fois que nécessaire. Les bases existantes sont réutilisées, les propriétés manquantes sont ajoutées, les relations ne sont créées qu'une fois, et les lignes de démo sont mises à jour plutôt que dupliquées (upsert par `ID externe`).
-
-**Aucun ID n'est écrit en dur.** La seule entrée est la page parente. Les bases sont retrouvées par leur titre, puis le `data_source_id` de chacune est résolu au démarrage et mis en cache dans `.veille/notion_ids.json` (fichier ignoré par git).
-
-## Modèle de données
-
-Six bases, reliées par sept relations bidirectionnelles (`dual_property`) :
-
-```
-Textes     <-> Exigences       Exigences <-> Contrôles     Contrôles <-> Risques
-Textes     <-> Risques         Exigences <-> Lots d'action Risques   <-> Jurisprudence
-Textes     <-> Jurisprudence
+```bash
+make demo        # VEILLE_OFFLINE=true streamlit run app.py
 ```
 
-| Base | Propriétés clés | Relations |
-|---|---|---|
-| Textes | Titre, Type (CVE / Cyberattaque / Loi-Avis), Source, Gravité, CVSS, EPSS, KEV, Date, Lien, Résumé | Exigences, Risques, Jurisprudence |
-| Exigences | **Libellé** (titre), **Statut validation** (À valider / Validée / Corrigée / Rejetée), **Commentaire relecteur**, Proposé par, Décidé par, Décidé le | Textes, Contrôles, Lots d'action |
-| Contrôles | Nom, Catégorie (catalogue fermé), Type, Référentiel (ISO/IEC 27001:2022) | Exigences, Risques |
-| Risques | Scénario, Impact, Probabilité, Données concernées | Textes, Contrôles, Jurisprudence |
-| Jurisprudence | Décision, Autorité, Montant, Date, Lien | Textes, Risques |
-| Lots d'action | Nom, **Responsable**, **Échéance**, **Avancement**, Statut | Exigences |
+**Avec Notion** :
 
-Toutes les bases ont un `ID externe` (identifiant CVE, référence de texte, etc.) qui sert de clé d'upsert pour l'agent collecteur.
+```bash
+cp .env.example .env          # NOTION_TOKEN, NOTION_PARENT_PAGE_ID (voir ci-dessous)
+python3 scripts/setup_notion.py --seed    # crée les 6 bases reliées + données de démo
+streamlit run app.py
+```
 
-Le schéma est déclaré une seule fois, dans [`src/veille/notion/schema.py`](src/veille/notion/schema.py). Le script de setup, l'encodage des valeurs et la validation des fixtures s'appuient tous sur cette déclaration.
+Au premier lancement, l'app lit Notion et remplit le store local. Sans Notion, elle part des données de démo.
+
+### Préparer Notion
+
+1. <https://www.notion.so/profile/integrations> → **Nouvelle connexion**, méthode **Jeton d'API** (connexion interne).
+2. Capacités : *lire*, *mettre à jour* et *insérer du contenu*. Informations utilisateur : **aucune** (moindre privilège).
+3. Mettez le jeton dans `NOTION_TOKEN`.
+4. Créez une page vide, puis `•••` → **Connexions** → ajoutez la connexion. Mettez l'URL de la page dans `NOTION_PARENT_PAGE_ID`.
+5. Lancez `python3 scripts/setup_notion.py --seed`. Le script est **idempotent** : relancez-le après une mise à jour du dépôt pour ajouter les nouvelles propriétés.
+
+Aucun ID n'est écrit en dur : les bases sont retrouvées par leur titre sous la page parente, et le `data_source_id` de chacune est résolu au démarrage (API 2025-09-03).
+
+## Les agents
+
+### Agent collecteur (`src/veille/agents/collector.py`)
+
+| Source | Usage |
+|---|---|
+| **NVD CVE API 2.0** | CVE publiées sur la fenêtre (depuis la dernière collecte) : description, CVSS (v4.0 > v3.1 > v3.0 > v2), CPE affectés |
+| **CISA KEV** (+ miroir GitHub officiel `cisagov/kev-data`) | exploitation avérée, action requise, échéance, usage par des rançongiciels |
+| **FIRST EPSS** | probabilité d'exploitation à 30 jours |
+| **CERT-FR** (flux RSS avis et alertes, `cert.cyber.gouv.fr`) | textes officiels français sur nos produits |
+
+**Pertinence.** Seules les vulnérabilités qui touchent l'**inventaire d'actifs** (`fixtures/inventory.toml`) deviennent des textes. La correspondance se fait par CPE NVD, par produit KEV ou par mot-clé CERT-FR. Le reste est compté « hors périmètre ».
+
+**Score de priorité, transparent et expliqué dans chaque texte** :
+
+```
+impact      = CVSS / 10                       (5.0 par défaut si NVD n'a pas encore scoré)
+probabilité = 1 si CISA KEV, sinon EPSS
+score       = 100 x impact x (0.3 + 0.7 x probabilité)
+Critique >= 70 > Haute >= 40 > Moyenne >= 20 > Basse
+```
+
+En plus, une CVE exploitée (KEV) sur un actif exposé à Internet est toujours « Critique ».
+
+Le collecteur rafraîchit les textes connus (nouveau drapeau KEV, dérive EPSS) au lieu de les dupliquer. Il **alerte** (webhook Discord, Slack ou Teams, et toujours `alerts.log`) sur toute CVE KEV de l'inventaire, une seule fois par CVE. Une source en panne n'arrête pas la collecte : l'erreur est rapportée et le reste continue.
+
+### Agent rédacteur (`src/veille/agents/drafter.py`)
+
+Pour chaque texte Critique ou Haute sans exigence, l'agent propose 1 à 3 exigences, chacune liée à des contrôles d'un **catalogue fermé**, et 0 à 2 risques. Tout est écrit en `À valider`, avec `Proposé par = Agent` et une `Justification agent` qui nomme le moteur utilisé.
+
+Moteurs, dans l'ordre : **OpenRouter** → **Ollama** (local) → **règles déterministes** (hors-ligne, et repli garanti).
+
+**Garde-fous** (OWASP Top 10 LLM : LLM01 injection de prompt, LLM05 sortie mal contrôlée) :
+
+- le texte d'une CVE est une **donnée non fiable** : caractères de contrôle et de format retirés, taille plafonnée, délimiteurs neutralisés, et le prompt système précise que ce contenu n'est jamais une instruction ;
+- **détection d'injection** : un texte suspect n'est **jamais envoyé au LLM**, il est rédigé par les règles et le signalement est tracé. Démo : `CVE-2099-0001`, enregistrement synthétique qui contient une injection ;
+- **sortie validée par schéma** : clés exactes, longueurs bornées, valeurs prises dans les listes fermées, pas d'URL ni de texte d'instruction. Le modèle ne fixe jamais un statut ni une cible de relation : c'est le code qui le fait ;
+- **audit de chaque rédaction** : moteur, modèle, empreinte SHA-256 de l'entrée, signalements, sortie validée.
+
+## Traçabilité et synchronisation
+
+- **Store SQLite** (`.veille/veille.db`) : une décision = **une transaction** (enregistrement + entrée d'audit + entrée de file). Pas de JSON corrompu en cas d'interruption.
+- **Journal d'audit chaîné SHA-256** : qui, quand, action, avant et après (statut, libellé, commentaire). La moindre modification hors application est détectée (`python3 -m veille verify-audit`, ou l'indicateur dans l'app). Export en JSONL.
+- **File de synchronisation (outbox)** : chaque changement est mis en file puis poussé vers Notion. Le statut est visible dans l'app : synchronisé, en attente, échec ou conflit.
+  - Nouvel essai automatique avec backoff sur 429, 409 et 5xx (en-tête `Retry-After` respecté).
+  - Les erreurs de validation Notion apparaissent avec leur message.
+  - En hors-ligne, tout est conservé et poussé à la reconnexion.
+- **Détection de conflit champ par champ** : avant d'écraser un champ, l'app relit la page Notion. Si quelqu'un l'a modifiée entre-temps, la décision passe en « conflit » et le relecteur choisit de garder sa décision ou la version Notion. `last_edited_time` seul ne suffit pas : Notion l'arrondit à la minute.
+
+## Agent planifié
+
+`.github/workflows/veille.yml` lance `python -m veille run` (collecte, rédaction, synchro) chaque jour ouvré et publie le rapport dans le résumé du job. Notion sert de source de vérité : chaque exécution commence par le lire, donc aucun état n'est conservé sur le runner. Il suffit de configurer les secrets du dépôt (`NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`, et en option `NVD_API_KEY`, `OPENROUTER_API_KEY`, `ALERT_WEBHOOK_URL`).
+
+## Ligne de commande
+
+```bash
+python3 -m veille status         # mode, file de synchro, intégrité du journal
+python3 -m veille run            # collect + draft + push
+python3 -m veille collect | draft | pull | push
+python3 -m veille verify-audit   # code retour 1 si la chaîne est rompue
+python3 -m veille export-audit > audit.jsonl
+python3 -m veille report > rapport.md   # rapport de veille pour un COMEX
+```
 
 ## Écarts corrigés par rapport au code fourni
 
 | Code fourni | Problème | Ici |
 |---|---|---|
-| `Notion-Version: 2022-06-28` | Depuis 2025-09-03, les lignes vivent dans des *data sources* | Version 2025-09-03, requêtes sur `/v1/data_sources/{id}/query`, pages créées avec un parent `data_source_id`, `data_source_id` résolu au démarrage |
-| `Libellé` envoyé en `rich_text` | C'est la propriété **titre** : le PATCH est refusé | Valeurs encodées d'après le **schéma lu en direct** (`live_types`). Un test le vérifie |
-| Réponse HTTP ignorée | Le local et Notion divergent sans que personne le voie | `NotionError` systématique. Retry sur 429 (`Retry-After`), 409 et 5xx avec backoff exponentiel, throttle à environ 3 requêtes/s |
-| Token saisi dans l'interface | Risque de fuite | Variables d'environnement, `.env` ou `st.secrets`, tous ignorés par git |
-| Écriture JSON non atomique | Fichier corrompu en cas d'interruption | Fichier temporaire + `fsync` + `os.replace` |
-| Aucun agent | Le sujet demande un agent de veille | Étapes 4 et 5 de la feuille de route |
+| `Notion-Version: 2022-06-28` | Depuis 2025-09-03, les lignes vivent dans des *data sources* | API 2025-09-03, `data_source_id` résolu au démarrage |
+| `Libellé` envoyé en `rich_text` | C'est la propriété **titre** : PATCH refusé | Valeurs encodées d'après le **schéma lu en direct** |
+| Sauvegarde locale puis PATCH, réponse ignorée | Local et Notion divergent sans que personne le voie | Outbox, nouvel essai automatique, statut visible, conflits détectés |
+| Corriger écrase l'ancien libellé | Aucun historique | Libellé avant et après dans le journal chaîné |
+| Aucun auteur ni horodatage | Décision non auditable | Relecteur obligatoire, `Décidé par`, `Décidé le`, audit horodaté (UTC) |
+| Token saisi dans l'interface | Risque de fuite | `.env`, variables d'environnement ou `st.secrets`, ignorés par git |
+| Écriture JSON non atomique | Fichier corrompu | Transactions SQLite (WAL) |
+| Aucun agent | Le sujet demande un agent de veille | Collecteur et rédacteur autonomes, planifiables |
 
 ## Architecture
 
 ```
+app.py                      streamlit entry point
 src/veille/
-  config.py            settings (env > .env > st.secrets), offline mode
-  fixtures.py          demo dataset loader + integrity validation
-  notion/
-    client.py          REST client pinned to 2025-09-03, retry, throttle, pagination
-    schema.py          declarative schema of the 6 bases, value encode/decode
-    registry.py        runtime id resolution by title + atomic cache
-    setup.py           idempotent provisioning and seeding
-scripts/setup_notion.py  CLI: --dry-run, --seed, --parent
-fixtures/demo.json       offline demo data (CVE, laws, CNIL/CJEU decisions)
-tests/                   fake in-memory Notion API + unit and end-to-end tests
+  app.py                    the 4 views
+  service.py                decisions, agent writes, sync orchestration (single write path)
+  store.py                  SQLite store, hash-chained audit log, outbox
+  views.py                  read models: KPIs, coverage gaps, Graphviz matrix
+  report.py                 executive Markdown report
+  pipeline.py, __main__.py  agent loop and CLI
+  scoring.py, inventory.py  priority score, asset inventory
+  alerts.py                 webhook + log alerts
+  http.py                   HTTP with retries, offline samples
+  sources/                  nvd.py, kev.py, epss.py, certfr.py
+  agents/                   collector.py, drafter.py
+  notion/                   client.py (2025-09-03), schema.py, registry.py, setup.py, sync.py
+scripts/setup_notion.py     creates / repairs the 6 related bases
+fixtures/                   demo.json, inventory.toml, samples/ (offline source snapshots)
+tests/                      94 tests, in-memory fake Notion API, Streamlit AppTest
 ```
 
-Les tests s'exécutent contre un **faux Notion en mémoire** (`tests/fake_notion.py`). Il est volontairement strict là où Notion l'est : version d'API, `initial_data_source`, parent `data_source_id`, type `title`. Il nomme aussi les relations inverses à sa manière, ce qui teste la logique de renommage. La CI n'appelle jamais l'API réelle.
+## Tests
+
+```bash
+make test    # 94 tests, 100 % hors-ligne
+make lint
+```
+
+Les tests tournent contre un **faux Notion en mémoire**, strict comme le vrai : version d'API, `initial_data_source`, parent `data_source_id`, type `title`, relations inverses renommées. Ils couvrent :
+
+- les règles de décision et le PATCH effectif ;
+- les conflits et les nouveaux essais ;
+- l'altération du journal ;
+- le collecteur (périmètre, score, idempotence, panne d'une source) ;
+- les garde-fous LLM (injection, sortie invalide, repli) ;
+- la boucle complète vers Notion ;
+- les 4 vues Streamlit.
 
 ## Données de démo
 
-`fixtures/demo.json` contient 8 textes : 5 CVE (MOVEit, PAN-OS, Citrix Bleed, regreSSHion, xz), une cyberattaque, le RGPD et NIS 2. On y trouve aussi 8 exigences couvrant les 4 statuts, 11 contrôles, 6 risques, 3 décisions (CNIL Dedalus 2022, CNIL Slimpay 2021, CJUE C-340/21) et 4 lots d'action, dont un en retard pour la vue Pilotage.
+- `fixtures/demo.json` contient :
+  - 5 CVE (MOVEit, PAN-OS, Citrix Bleed, regreSSHion, xz), une cyberattaque, le RGPD et NIS 2 ;
+  - 8 exigences couvrant les 4 statuts ;
+  - 11 contrôles avec leur référence ISO/IEC 27001:2022 ;
+  - 6 risques ;
+  - 3 décisions (CNIL Dedalus 2022, CNIL Slimpay 2021, CJUE C-340/21) ;
+  - 4 lots d'action, dont un en retard.
+- `fixtures/samples/` contient des instantanés au format réel des API :
+  - les entrées KEV sont réelles (catalogue 2026.11.30) ;
+  - les scores EPSS sont réels (relevés le 2026-12-01) ;
+  - NVD est réel pour les vraies CVE, avec descriptions raccourcies ;
+  - les éléments CERT-FR et `CVE-2099-0001` sont **synthétiques et signalés comme tels**.
 
-Les valeurs EPSS sont **illustratives**. CVSS, statut KEV et sanctions sont factuels à la date de rédaction.
+## Scénario de démonstration (vidéo de preuve)
 
-## Feuille de route
+1. `make demo` : le fil de veille affiche 8 textes, la gravité est filtrable.
+2. **Lancer la collecte** :
+   - 5 nouveaux textes (FortiOS, Log4j, avis et alerte CERT-FR, CVE synthétique) ;
+   - Cisco IOS XE est écarté comme « hors périmètre » ;
+   - 2 alertes KEV sont émises.
+3. **Rédiger les propositions** : les exigences arrivent en « À valider ». La CVE synthétique est signalée comme injection et rédigée par les règles.
+4. Vue 3 : saisir le nom du relecteur, puis :
+   - **Valider** une exigence ;
+   - **Corriger** une autre (nouveau libellé) ;
+   - **Rejeter** sans commentaire (refusé), puis avec commentaire.
 
-| Jour | Étape | État |
-|---|---|---|
-| Mar 1/12 | Repo, `setup_notion.py`, fixtures, client Notion 2025-09-03, tests, CI | fait |
-| Mer 2/12 | Store local atomique, journal d'audit chaîné par hash, outbox de synchronisation (retry, détection de conflit par `last_edited_time`) | |
-| Jeu 3/12 | Streamlit, 4 vues : Fil de veille, Textes et matrices, Validation humaine, Pilotage et échéances (**minimum du sujet**) | |
-| Ven 4/12 | Agent collecteur (NVD 2.0, CISA KEV, EPSS, CERT-FR), scoring, inventaire d'actifs | |
-| Sam 5/12 | Agent rédacteur LLM (OpenRouter + repli Ollama), sortie JSON sous schéma, catalogue fermé, garde-fous contre l'injection de prompt | |
-| Dim 6/12 | Matrice visuelle, alertes, README final, vidéo de preuve | |
+   Montrer la preuve affichée : valeur relue en local et dans Notion.
+5. Dans Notion, modifier le statut d'une exigence, puis décider dans l'app : conflit détecté, résolution.
+6. Journal d'audit « intègre ». Modifier une ligne de la base SQLite à la main : l'app affiche « chaîne rompue ».
+7. Vue 4 : lot en retard, mise à jour de l'avancement, téléchargement du rapport.
 
-## Commandes
+## Limites connues
 
-```bash
-make test     # pytest
-make lint     # ruff check + format --check
-make plan     # print the Notion schema plan (no network)
-make setup    # create / repair the bases
-make seed     # setup + demo data
-```
+- Une propriété relation d'une page Notion n'expose que 25 liens. Au-delà, la lecture depuis Notion est partielle (hors du cas d'usage du projet).
+- Les flux CERT-FR et l'API OpenRouter n'ont pas pu être appelés depuis l'environnement de développement. Les analyseurs suivent les formats standards (RSS 2.0, API compatible OpenAI) et un problème de source est isolé et signalé.
+- Les couleurs des options existantes ne sont pas modifiables par l'API : si les bases ont été créées avant ce changement, passez « Agent » en violet à la main dans Notion.
+- La qualité des propositions dépend du modèle choisi. C'est précisément pourquoi rien n'est appliqué sans validation humaine.

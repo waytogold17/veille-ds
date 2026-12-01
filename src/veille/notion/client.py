@@ -28,9 +28,7 @@ NOTION_VERSION = "2025-09-03"
 RETRYABLE_STATUS = frozenset({409, 429, 500, 502, 503, 504})
 
 _UUID_HEX = re.compile(r"([0-9a-fA-F]{32})")
-_UUID_DASHED = re.compile(
-    r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
-)
+_UUID_DASHED = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})")
 
 
 class NotionError(RuntimeError):
@@ -187,9 +185,7 @@ class NotionClient:
         return self._request("GET", f"/v1/data_sources/{data_source_id}")
 
     def update_data_source(self, data_source_id: str, properties: dict[str, Any]) -> dict[str, Any]:
-        return self._request(
-            "PATCH", f"/v1/data_sources/{data_source_id}", {"properties": properties}
-        )
+        return self._request("PATCH", f"/v1/data_sources/{data_source_id}", {"properties": properties})
 
     def query_data_source(
         self,

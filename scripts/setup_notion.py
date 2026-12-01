@@ -33,9 +33,7 @@ def plan() -> dict:
     """Schema plan as it would be sent to Notion (relations shown symbolically)."""
     return {
         "bases": {b.title: {"properties": b.properties_config()} for b in BASES},
-        "relations": [
-            f"{r.a}.{r.prop_on(r.a)} <-> {r.b}.{r.prop_on(r.b)} (dual_property)" for r in RELATIONS
-        ],
+        "relations": [f"{r.a}.{r.prop_on(r.a)} <-> {r.b}.{r.prop_on(r.b)} (dual_property)" for r in RELATIONS],
     }
 
 
@@ -76,8 +74,7 @@ def main(argv: list[str] | None = None, *, client: NotionClient | None = None) -
         print(f"Notion error: {exc}", file=sys.stderr)
         if exc.status in (403, 404):
             print(
-                "Hint: share the parent page with your integration "
-                "(page menu > Connections > add the integration).",
+                "Hint: share the parent page with your integration (page menu > Connections > add the integration).",
                 file=sys.stderr,
             )
         return 1

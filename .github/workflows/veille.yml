@@ -1,0 +1,47 @@
+name: Veille (agent planifié)
+
+# Autonomous run: collect -> draft -> push to Notion, every weekday morning.
+# Notion is the source of truth: each run starts by pulling it, so no state
+# needs to be kept on the runner. Configure the repository secrets
+# NOTION_TOKEN and NOTION_PARENT_PAGE_ID (optional: NVD_API_KEY,
+# OPENROUTER_API_KEY, ALERT_WEBHOOK_URL). Without secrets the job is skipped.
+
+on:
+  schedule:
+    - cron: "17 6 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: veille
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    env:
+      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+      NOTION_PARENT_PAGE_ID: ${{ secrets.NOTION_PARENT_PAGE_ID }}
+      NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e .
+      - name: Collect, draft, sync
+        env:
+          VEILLE_STATE_DIR: ${{ runner.temp }}/veille
+        run: |
+          if [ -z "$NOTION_TOKEN" ] || [ -z "$NOTION_PARENT_PAGE_ID" ]; then
+            echo "Notion secrets not configured: skipping."
+            exit 0
+          fi
+          python -m veille run
+          python -m veille status
+          python -m veille report >> "$GITHUB_STEP_SUMMARY"

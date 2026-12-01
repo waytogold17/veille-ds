@@ -78,9 +78,7 @@ def test_empty_values_clear_the_property(ptype, value):
 
 
 def test_decode_roundtrip_shapes():
-    assert (
-        decode_value({"type": "title", "title": [{"plain_text": "a"}, {"plain_text": "b"}]}) == "ab"
-    )
+    assert decode_value({"type": "title", "title": [{"plain_text": "a"}, {"plain_text": "b"}]}) == "ab"
     assert decode_value({"type": "select", "select": {"name": "Validée"}}) == "Validée"
     assert decode_value({"type": "relation", "relation": [{"id": "p1"}]}) == ["p1"]
     assert decode_value({"type": "date", "date": None}) is None

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Offline sample in CERT-FR RSS 2.0 format. Items are synthetic (year 2099) and labelled as such. -->
+<rss version="2.0">
+  <channel>
+    <title>CERT-FR - Avis de sécurité</title>
+    <link>https://cert.cyber.gouv.fr/avis/</link>
+    <description>Avis de sécurité du CERT-FR (exemple hors-ligne)</description>
+    <item>
+      <title>[Exemple hors-ligne] Multiples vulnérabilités dans Fortinet FortiOS (CERTFR-2099-AVI-0001)</title>
+      <link>https://cert.cyber.gouv.fr/avis/CERTFR-2099-AVI-0001/</link>
+      <guid>CERTFR-2099-AVI-0001</guid>
+      <pubDate>Tue, 01 Dec 2026 09:00:00 +0000</pubDate>
+      <description><![CDATA[<p>De multiples vulnérabilités ont été découvertes dans Fortinet FortiOS. Certaines permettent une exécution de code arbitraire à distance (CVE-2024-21762).</p>]]></description>
+    </item>
+    <item>
+      <title>[Exemple hors-ligne] Vulnérabilité dans un logiciel hors inventaire (CERTFR-2099-AVI-0002)</title>
+      <link>https://cert.cyber.gouv.fr/avis/CERTFR-2099-AVI-0002/</link>
+      <guid>CERTFR-2099-AVI-0002</guid>
+      <pubDate>Tue, 01 Dec 2026 10:00:00 +0000</pubDate>
+      <description><![CDATA[<p>Une vulnérabilité affecte un produit absent de l'inventaire : l'agent doit l'ignorer.</p>]]></description>
+    </item>
+  </channel>
+</rss>

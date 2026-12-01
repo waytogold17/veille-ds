@@ -15,8 +15,9 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     env:
-      # Tests never touch the real Notion API.
+      # Tests never touch Notion, the threat feeds or an LLM.
       VEILLE_OFFLINE: "true"
+      VEILLE_LLM: "false"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,7 +25,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install
-        run: pip install -e ".[dev]"
+        run: pip install -e ".[dev,app]"
       - name: Lint
         run: |
           ruff check .
@@ -33,3 +34,7 @@ jobs:
         run: python scripts/setup_notion.py --dry-run > /dev/null
       - name: Tests
         run: pytest
+      - name: Offline agent run (smoke)
+        run: |
+          python -m veille run
+          python -m veille verify-audit
