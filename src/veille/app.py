@@ -6,12 +6,15 @@ Run: streamlit run app.py
 from __future__ import annotations
 
 import os
+import time
 from datetime import date
 
 import pandas as pd
 import streamlit as st
 
 from veille.alerts import read_alerts
+from veille.audit_anchor import verify_anchors
+from veille.auth import SESSION_IDLE_SECONDS, authenticate, logout
 from veille.config import Settings
 from veille.notion.client import NotionError
 from veille.notion.schema import (
@@ -24,6 +27,8 @@ from veille.notion.schema import (
 )
 from veille.pipeline import run_collect, run_draft
 from veille.report import build_report
+from veille.security import md_escape as E
+from veille.security import safe_url
 from veille.service import CORRIGER, REJETER, VALIDER, ActionResult, DecisionError, Veille
 from veille.store import OUTBOX_CONFLICT, OUTBOX_DONE, OUTBOX_FAILED, OUTBOX_PENDING
 from veille.views import gaps, kpis, lot_rows, matrix_dot, neighbourhood, sorted_textes
@@ -57,11 +62,53 @@ def flash(kind: str, message: str) -> None:
 
 def show_flash() -> None:
     for kind, message in st.session_state.pop("flash", []):
-        getattr(st, kind)(message)
+        # Messages embed stored values (untrusted): escape each paragraph.
+        getattr(st, kind)("\n\n".join(E(part) for part in message.split("\n\n")))
 
 
 def actor() -> str:
+    """Decision author: the authenticated login, or the free-text name in demo mode."""
+    if st.session_state.get("auth_enabled"):
+        return str(st.session_state.get("user") or "")
     return str(st.session_state.get("actor", "")).strip()
+
+
+def auth_method() -> str:
+    return "password" if st.session_state.get("auth_enabled") else "none"
+
+
+def login_gate(v: Veille) -> bool:
+    """Return True when the user may see the app."""
+    st.session_state["auth_enabled"] = bool(v.settings.users)
+    if not v.settings.users:
+        if v.settings.require_auth:
+            st.error("VEILLE_REQUIRE_AUTH est activé mais aucun compte n'est configuré (VEILLE_USERS).")
+            return False
+        return True
+    user = st.session_state.get("user")
+    now = time.time()
+    if user and now - st.session_state.get("last_seen", now) > SESSION_IDLE_SECONDS:
+        logout(v, user, "timeout")
+        st.session_state.pop("user", None)
+        flash("warning", "Session expirée après 30 minutes d'inactivité.")
+        user = None
+    if user:
+        st.session_state["last_seen"] = now
+        return True
+    st.title("Veille CVE & Data Security")
+    show_flash()
+    with st.form("login"):
+        st.subheader("Connexion relecteur")
+        username = st.text_input("Identifiant", key="login_user")
+        password = st.text_input("Mot de passe", type="password", key="login_password")
+        if st.form_submit_button("Se connecter", type="primary"):
+            result = authenticate(v, username, password)
+            if result.ok:
+                st.session_state["user"] = result.user
+                st.session_state["last_seen"] = now
+                st.rerun()
+            st.error(result.message)
+    return False
 
 
 # -- sidebar ---------------------------------------------------------------------
@@ -75,20 +122,29 @@ def sidebar(v: Veille) -> str:
     else:
         st.sidebar.info("Mode hors-ligne : store local, file de synchro conservée")
     view = st.sidebar.radio("Vue", VIEWS, key="view")
-    st.sidebar.text_input(
-        "Relecteur (obligatoire pour décider)",
-        key="actor",
-        value=os.environ.get("VEILLE_REVIEWER", ""),
-        help="Nom enregistré dans le journal d'audit et dans Notion (Décidé par).",
-    )
+    if st.session_state.get("auth_enabled"):
+        st.sidebar.caption(f"Connecté : **{E(actor())}** (authentifié)")
+        if st.sidebar.button("Se déconnecter"):
+            logout(v, actor())
+            st.session_state.pop("user", None)
+            st.rerun()
+    else:
+        st.sidebar.text_input(
+            "Relecteur (obligatoire pour décider)",
+            key="actor",
+            value=os.environ.get("VEILLE_REVIEWER", ""),
+            help="Nom enregistré dans le journal d'audit et dans Notion (Décidé par).",
+        )
+        st.sidebar.caption("Mode démo : authentification désactivée (configurez VEILLE_USERS).")
     c1, c2, c3 = st.sidebar.columns(3)
     c1.metric("En attente", status["pending"])
     c2.metric("Conflits", status["conflicts"])
     c3.metric("Échecs", status["failed"])
+    seal = "HMAC" if status["audit_keyed"] else "SHA-256 sans clé"
     if status["audit_ok"]:
-        st.sidebar.caption(f"Journal d'audit intègre ({status['audit_entries']} entrées chaînées)")
+        st.sidebar.caption(f"Journal d'audit intègre ({status['audit_entries']} entrées, {seal})")
     else:
-        st.sidebar.error(f"Journal d'audit ROMPU à l'entrée {status['audit_broken_at']}")
+        st.sidebar.error(f"Journal d'audit ROMPU à l'entrée {status['audit_broken_at']} : {status['audit_reason']}")
     if v.online:
         b1, b2 = st.sidebar.columns(2)
         if b1.button("Lire Notion", help="Notion -> store local", width="stretch"):
@@ -101,7 +157,7 @@ def sidebar(v: Veille) -> str:
             flash("info", "Synchro : " + v.push().summary())
             st.rerun()
     if status["last_error"]:
-        st.sidebar.warning(status["last_error"][:300])
+        st.sidebar.warning(E(status["last_error"][:300]))
     return view
 
 
@@ -170,7 +226,7 @@ def view_feed(v: Veille) -> None:
                 "KEV": bool(p.get("KEV")),
                 "Date": p.get("Date"),
                 "Exigences": len(v.store.related("textes", t.key, "exigences")),
-                "Lien": p.get("Lien"),
+                "Lien": safe_url(p.get("Lien")),
             }
         )
     st.caption(f"{len(rows)} textes affichés")
@@ -213,23 +269,17 @@ def view_matrix(v: Veille) -> None:
         st.info("Aucun texte.")
         return
     labels = {t.key: f"[{t.props.get('Gravité')}] {t.title}" for t in textes}
-    key = st.selectbox("Texte", list(labels), format_func=labels.get, key="m_text")
-    t = v.store.get("textes", key)
-    st.markdown(f"**{t.title}**")
-    st.caption(
-        " | ".join(
-            str(x)
-            for x in (
-                t.props.get("Type"),
-                t.props.get("Source"),
-                t.props.get("Date"),
-                t.props.get("Lien"),
-            )
-            if x
-        )
-    )
+    key = st.selectbox("Texte", list(labels), format_func=lambda k: labels.get(k, k), key="m_text")
+    t = v.store.get("textes", key) if key else None
+    if t is None:
+        return
+    st.markdown(f"**{E(t.title)}**")
+    st.caption(E(" | ".join(str(x) for x in (t.props.get("Type"), t.props.get("Source"), t.props.get("Date")) if x)))
+    link = safe_url(t.props.get("Lien"))
+    if link:
+        st.link_button("Ouvrir la source", link)
     if t.props.get("Résumé"):
-        st.write(t.props["Résumé"])
+        st.text(str(t.props["Résumé"]))
 
     exigences = v.store.related("textes", key, "exigences")
     controles = {c.key: c for e in exigences for c in v.store.related("exigences", e.key, "controles")}
@@ -290,7 +340,7 @@ def view_matrix(v: Veille) -> None:
     st.subheader("Exigences x catégories de contrôles")
     pairs = [
         {"Exigence": e.key, "Catégorie": c.props.get("Catégorie")}
-        for e in v.store.list("exigences")
+        for e in v.store.records("exigences")
         if e.props.get("Statut validation") != "Rejetée"
         for c in v.store.related("exigences", e.key, "controles")
     ]
@@ -315,6 +365,8 @@ def view_matrix(v: Veille) -> None:
 def _proof(v: Veille, key: str, result: ActionResult) -> None:
     """Show that the decision is persisted locally and, when synced, in Notion."""
     rec = v.store.get("exigences", key)
+    if rec is None:
+        return
     local = {f: rec.props.get(f) for f in ("Libellé", "Statut validation", "Commentaire relecteur", "Décidé par")}
     lines = [
         f"Décision enregistrée : {key} -> {result.status} (audit n°{result.audit_seq}).",
@@ -334,7 +386,7 @@ def _proof(v: Veille, key: str, result: ActionResult) -> None:
 
 def _decide(v: Veille, key: str, action: str, **kwargs) -> None:
     try:
-        result = v.decide(key, action, actor=actor(), **kwargs)
+        result = v.decide(key, action, actor=actor(), auth=auth_method(), **kwargs)
     except DecisionError as exc:
         flash("error", str(exc))
     else:
@@ -350,12 +402,14 @@ def view_validation(v: Veille) -> None:
     )
     if not actor():
         st.warning("Renseignez votre nom de relecteur dans la barre latérale avant de décider.")
+    elif not st.session_state.get("auth_enabled"):
+        st.caption("Mode démo : l'identité du relecteur est déclarative (auth = none dans le journal).")
     f1, f2 = st.columns(2)
     statuses = f1.multiselect("Statut", VALIDATION_STATUSES, default=["À valider"], key="v_status")
     proposers = f2.multiselect("Proposé par", ["Agent", "Humain"], default=["Agent", "Humain"], key="v_prop")
     items = [
         e
-        for e in v.store.list("exigences")
+        for e in v.store.records("exigences")
         if e.props.get("Statut validation") in statuses and e.props.get("Proposé par", "Humain") in proposers
     ]
     st.caption(f"{len(items)} exigences")
@@ -364,20 +418,20 @@ def view_validation(v: Veille) -> None:
         p = e.props
         with st.container(border=True):
             top = st.columns([6, 2])
-            top[0].markdown(f"**{p.get('Libellé')}**")
+            top[0].markdown(f"**{E(p.get('Libellé'))}**")
             sync_note = " - modification non synchronisée" if ("exigences", e.key) in pending_keys else ""
-            top[1].caption(f"{e.key} | {p.get('Statut validation')} | {p.get('Proposé par', '-')}{sync_note}")
+            top[1].caption(E(f"{e.key} | {p.get('Statut validation')} | {p.get('Proposé par', '-')}{sync_note}"))
             textes = v.store.related("exigences", e.key, "textes")
             ctrls = v.store.related("exigences", e.key, "controles")
             if textes:
-                st.caption("Textes : " + " ; ".join(t.title for t in textes))
+                st.caption("Textes : " + " ; ".join(E(t.title) for t in textes))
             if ctrls:
-                st.caption("Contrôles : " + " ; ".join(f"{c.props.get('Catégorie')} ({c.key})" for c in ctrls))
+                st.caption("Contrôles : " + " ; ".join(E(f"{c.props.get('Catégorie')} ({c.key})") for c in ctrls))
             if p.get("Justification agent"):
-                st.caption("Justification de l'agent : " + str(p["Justification agent"]))
+                st.caption("Justification de l'agent : " + E(p["Justification agent"]))
             if p.get("Commentaire relecteur"):
                 st.caption(
-                    f"Commentaire : {p['Commentaire relecteur']} (par {p.get('Décidé par')}, {p.get('Décidé le')})"
+                    E(f"Commentaire : {p['Commentaire relecteur']} (par {p.get('Décidé par')}, {p.get('Décidé le')})")
                 )
             b = st.columns(3)
             if b[0].button("Valider", key=f"val_{e.key}", type="primary", width="stretch"):
@@ -425,7 +479,7 @@ def view_validation(v: Veille) -> None:
             st.rerun()
         for item in v.store.outbox(OUTBOX_CONFLICT):
             with st.container(border=True):
-                st.warning(f"Conflit sur {item.key} : {item.last_error}")
+                st.warning(E(f"Conflit sur {item.key} : {item.last_error}"))
                 c1, c2 = st.columns(2)
                 if c1.button("Garder ma décision (écraser Notion)", key=f"cl_{item.id}"):
                     flash(
@@ -440,12 +494,29 @@ def view_validation(v: Veille) -> None:
                     )
                     st.rerun()
 
-    st.subheader("Journal d'audit (chaîné SHA-256)")
-    ok, broken, n = v.store.verify_audit()
-    if ok:
-        st.success(f"Intégrité vérifiée : {n} entrées, chaque entrée scelle la précédente.")
+    st.subheader("Journal d'audit chaîné")
+    check = v.store.check_audit()
+    seal = "HMAC-SHA256 (clé AUDIT_KEY)" if v.store.audit_keyed else "SHA-256 sans clé (définir AUDIT_KEY)"
+    if check.ok:
+        st.success(f"Intégrité vérifiée : {check.checked} entrées, chaque entrée scelle la précédente. Sceau : {seal}.")
     else:
-        st.error(f"Chaîne rompue à l'entrée {broken} : le journal a été modifié hors application.")
+        st.error(f"Chaîne rompue à l'entrée {check.broken_at} : {check.reason}.")
+    if v.online:
+        a1, a2 = st.columns(2)
+        if a1.button("Ancrer le journal dans Notion"):
+            seq = v.anchor()
+            flash("info", f"Ancre écrite (entrée {seq})." if seq else "Rien de nouveau à ancrer.")
+            st.rerun()
+        if a2.button("Vérifier les ancres Notion"):
+            try:
+                anchors = verify_anchors(v)
+                if anchors.ok:
+                    flash("success", f"{anchors.checked} ancres Notion concordent avec le journal local.")
+                else:
+                    flash("error", "Ancres en désaccord : " + " ; ".join(anchors.problems))
+            except NotionError as exc:
+                flash("error", f"Notion : {exc}")
+            st.rerun()
     entries = v.store.audit_entries(limit=50)
     st.dataframe(
         pd.DataFrame(
@@ -516,8 +587,10 @@ def view_pilotage(v: Veille) -> None:
         late = [r for r in rows if r["En retard"]]
         for r in late:
             st.error(
-                f"En retard : {r['Nom']} ({r['Responsable']}), échéance {r['Échéance']}, "
-                f"{-r['Jours restants']} jours de dépassement, avancement {r['Avancement']:.0%}."
+                E(
+                    f"En retard : {r['Nom']} ({r['Responsable']}), échéance {r['Échéance']}, "
+                    f"{-r['Jours restants']} jours de dépassement, avancement {r['Avancement']:.0%}."
+                )
             )
         chart = df[df["Jours restants"].notna()].set_index("Nom")[["Jours restants"]]
         if not chart.empty:
@@ -527,7 +600,7 @@ def view_pilotage(v: Veille) -> None:
         st.subheader("Mettre à jour un lot")
         with st.form("lot_update"):
             labels = {r["key"]: r["Nom"] for r in rows}
-            key = st.selectbox("Lot", list(labels), format_func=labels.get)
+            key = st.selectbox("Lot", list(labels), format_func=lambda k: labels.get(k, k)) or rows[0]["key"]
             current = next(r for r in rows if r["key"] == key)
             progress = st.slider("Avancement (%)", 0, 100, round(current["Avancement"] * 100), step=5)
             statut = st.selectbox(
@@ -537,7 +610,7 @@ def view_pilotage(v: Veille) -> None:
             )
             if st.form_submit_button("Enregistrer"):
                 try:
-                    res = v.update_lot(key, actor=actor(), avancement=progress / 100, statut=statut)
+                    res = v.update_lot(key, actor=actor(), avancement=progress / 100, statut=statut, auth=auth_method())
                     flash("success", f"{key} mis à jour. {res.message}")
                 except DecisionError as exc:
                     flash("error", str(exc))
@@ -547,7 +620,7 @@ def view_pilotage(v: Veille) -> None:
     if g.validees_sans_lot:
         st.warning(
             "Exigences validées sans lot d'action : "
-            + ", ".join(f"{e.key} ({e.props.get('Libellé')})" for e in g.validees_sans_lot)
+            + E(", ".join(f"{e.key} ({e.props.get('Libellé')})" for e in g.validees_sans_lot))
         )
 
     st.subheader("Rapport de veille")
@@ -569,6 +642,8 @@ def main() -> None:
     st.set_page_config(page_title="Veille CVE & Data Security", layout="wide")
     settings = Settings.load()
     v = get_veille(str(settings.state_dir))
+    if not login_gate(v):
+        return
     view = sidebar(v)
     show_flash()
     {

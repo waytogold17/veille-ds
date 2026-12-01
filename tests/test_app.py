@@ -52,7 +52,7 @@ def test_collect_and_draft_buttons(app):
     assert not at.exception
     store = Store(tmp / "veille.db")
     assert store.get("textes", "CVE-2024-21762") is not None
-    assert any(e.key.startswith("EX-AG-") for e in store.list("exigences"))
+    assert any(e.key.startswith("EX-AG-") for e in store.records("exigences"))
 
 
 def test_validate_button_requires_reviewer_then_persists(app):

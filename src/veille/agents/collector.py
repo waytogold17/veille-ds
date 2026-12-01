@@ -23,6 +23,7 @@ from veille.alerts import send_alert
 from veille.http import Http, SourceError
 from veille.inventory import Asset, Inventory
 from veille.scoring import score
+from veille.security import md_escape, safe_url
 from veille.service import Veille
 from veille.sources import (
     KevEntry,
@@ -140,8 +141,8 @@ def collect(
 
     candidates: dict[str, Candidate] = {}
     try:
-        for cve in fetch_nvd_recent(http, since, now, api_key=settings.nvd_api_key):
-            candidates[cve.id] = Candidate(cve.id, nvd=cve, kev=kev.get(cve.id))
+        for nvd_cve in fetch_nvd_recent(http, since, now, api_key=settings.nvd_api_key):
+            candidates[nvd_cve.id] = Candidate(nvd_cve.id, nvd=nvd_cve, kev=kev.get(nvd_cve.id))
     except SourceError as exc:
         report.errors["NVD"] = str(exc)
 
@@ -240,8 +241,8 @@ def collect(
             veille.store,
             http,
             key=cve,
-            message=f"[veille-ds] {rec.props.get('Gravité')} - {rec.title} - exploitée (CISA KEV) "
-            f"et présente dans l'inventaire. {rec.props.get('Lien')}",
+            message=f"[veille-ds] {rec.props.get('Gravité')} - {md_escape(rec.title)} - exploitée (CISA KEV) "
+            f"et présente dans l'inventaire. {safe_url(rec.props.get('Lien')) or ''}",
             webhook=settings.alert_webhook,
             log_dir=settings.state_dir,
         )
@@ -274,7 +275,7 @@ def _refresh(current: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
     old_e, new_e = current.get("EPSS"), new.get("EPSS")
     if new_e is not None and (old_e is None or abs(float(new_e) - float(old_e)) >= EPSS_REFRESH_DELTA):
         changes["EPSS"] = new_e
-    if RANK.get(new.get("Gravité"), 0) > RANK.get(current.get("Gravité"), 0):
+    if RANK.get(str(new.get("Gravité")), 0) > RANK.get(str(current.get("Gravité")), 0):
         changes["Gravité"] = new["Gravité"]
     return changes
 
@@ -314,7 +315,7 @@ def _collect_certfr(veille: Veille, http: Http, inventory: Inventory, report: Co
                     "Gravité": gravite,
                     "KEV": False,
                     "Date": item.published or None,
-                    "Lien": item.link or None,
+                    "Lien": safe_url(item.link),
                     "Résumé": _truncate(summary, 1500),
                 },
                 actor=ACTOR,

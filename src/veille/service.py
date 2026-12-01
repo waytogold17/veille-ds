@@ -68,7 +68,7 @@ class Veille:
         client: NotionClient | None = None,
     ) -> None:
         self.settings = settings or Settings.load()
-        self.store = store or Store(self.settings.state_dir / "veille.db")
+        self.store = store or Store(self.settings.state_dir / "veille.db", audit_key=self.settings.audit_key)
         self._client = client
         self._refs: dict[str, BaseRef] | None = None
         self.last_error: str | None = None
@@ -116,12 +116,25 @@ class Veille:
         if not self.online:
             return SyncReport(deferred=len(self.store.outbox(OUTBOX_PENDING)))
         try:
-            return push(self.store, self.client, self.refs(), only_ids=only_ids)
+            report = push(self.store, self.client, self.refs(), only_ids=only_ids)
+            if report.pushed:
+                self.anchor()
+            return report
         except (NotionError, RegistryError) as exc:
             self.last_error = str(exc)
             report = SyncReport(deferred=len(self.store.outbox(OUTBOX_PENDING)))
             report.errors.append(str(exc))
             return report
+
+    def anchor(self) -> int | None:
+        """Copy the head of the audit chain to Notion (best effort, never blocks a sync)."""
+        from veille.audit_anchor import anchor_audit
+
+        try:
+            return anchor_audit(self)
+        except NotionError as exc:
+            self.last_error = f"ancrage du journal impossible : {exc}"
+            return None
 
     def retry_failed(self) -> int:
         failed = self.store.outbox(OUTBOX_FAILED)
@@ -151,6 +164,7 @@ class Veille:
         comment: str | None = None,
         new_label: str | None = None,
         sync: bool = True,
+        auth: str = "none",
     ) -> ActionResult:
         actor = (actor or "").strip()
         comment = (comment or "").strip()
@@ -196,7 +210,7 @@ class Veille:
                 key=key,
                 before=before,
                 after={f: rec.props.get(f) for f in DECISION_FIELDS},
-                meta={"proposed_by": rec.props.get("Proposé par")},
+                meta={"proposed_by": rec.props.get("Proposé par"), "auth": auth},
             )
             outbox_id = self.store.enqueue(
                 conn,
@@ -224,6 +238,7 @@ class Veille:
         avancement: float | None = None,
         statut: str | None = None,
         sync: bool = True,
+        auth: str = "none",
     ) -> ActionResult:
         actor = (actor or "").strip()
         if not actor:
@@ -253,6 +268,7 @@ class Veille:
                 key=key,
                 before=before,
                 after={f: rec.props.get(f) for f in LOT_FIELDS},
+                meta={"auth": auth},
             )
             outbox_id = self.store.enqueue(
                 conn,
@@ -323,7 +339,8 @@ class Veille:
     # -- read models --------------------------------------------------------
 
     def status(self) -> dict[str, Any]:
-        ok, broken, checked = self.store.verify_audit()
+        check = self.store.check_audit()
+        ok, broken, checked = check.ok, check.broken_at, check.checked
         return {
             "mode": "Notion" if self.online else "hors-ligne",
             "records": self.store.count(),
@@ -334,6 +351,9 @@ class Veille:
             "audit_ok": ok,
             "audit_broken_at": broken,
             "audit_entries": checked,
+            "audit_reason": check.reason,
+            "audit_keyed": self.store.audit_keyed,
+            "last_anchor_seq": self.store.get_meta("last_anchor_seq"),
             "last_error": self.last_error,
         }
 
