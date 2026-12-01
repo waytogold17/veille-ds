@@ -1,0 +1,278 @@
+{
+  "meta": {
+    "version": 1,
+    "description": "Offline demo dataset for the CVE and data security watch. Keys match Notion property names.",
+    "warning": "EPSS values are illustrative snapshots for the offline demo, not live scores. CVSS, KEV flags and sanctions are factual at the time of writing; re-check before citing.",
+    "relations_rule": "Relations are declared on the first base of each pair only (see veille.notion.schema.RELATIONS)."
+  },
+  "textes": [
+    {
+      "id": "CVE-2023-34362",
+      "Titre": "CVE-2023-34362 - MOVEit Transfer : injection SQL menant à l'exfiltration de données",
+      "Type": "CVE",
+      "Source": "NVD",
+      "Gravité": "Critique",
+      "CVSS": 9.8,
+      "EPSS": 0.94,
+      "KEV": true,
+      "Date": "2023-06-02",
+      "Lien": "https://nvd.nist.gov/vuln/detail/CVE-2023-34362",
+      "Résumé": "Injection SQL dans l'application web MOVEit Transfer permettant à un attaquant non authentifié d'accéder à la base de données et d'exfiltrer les fichiers transférés.",
+      "rel": {
+        "exigences": ["EX-01", "EX-02", "EX-07"],
+        "risques": ["R-EXFIL"],
+        "jurisprudence": ["J-CJUE-C340-21"]
+      }
+    },
+    {
+      "id": "CVE-2024-3400",
+      "Titre": "CVE-2024-3400 - PAN-OS GlobalProtect : injection de commande sans authentification",
+      "Type": "CVE",
+      "Source": "NVD",
+      "Gravité": "Critique",
+      "CVSS": 10.0,
+      "EPSS": 0.95,
+      "KEV": true,
+      "Date": "2024-04-12",
+      "Lien": "https://nvd.nist.gov/vuln/detail/CVE-2024-3400",
+      "Résumé": "Injection de commande dans la fonctionnalité GlobalProtect de PAN-OS permettant l'exécution de code avec les privilèges root sur le pare-feu.",
+      "rel": {
+        "exigences": ["EX-01"],
+        "risques": ["R-EDGE"]
+      }
+    },
+    {
+      "id": "CVE-2023-4966",
+      "Titre": "CVE-2023-4966 - NetScaler ADC/Gateway (Citrix Bleed) : fuite de jetons de session",
+      "Type": "CVE",
+      "Source": "NVD",
+      "Gravité": "Critique",
+      "CVSS": 9.4,
+      "EPSS": 0.94,
+      "KEV": true,
+      "Date": "2023-10-10",
+      "Lien": "https://nvd.nist.gov/vuln/detail/CVE-2023-4966",
+      "Résumé": "Divulgation de mémoire sur les appliances NetScaler configurées en passerelle, exposant des jetons de session réutilisables pour contourner l'authentification et le MFA.",
+      "rel": {
+        "exigences": ["EX-01", "EX-03"],
+        "risques": ["R-SESSION", "R-EDGE"]
+      }
+    },
+    {
+      "id": "CVE-2024-6387",
+      "Titre": "CVE-2024-6387 - OpenSSH (regreSSHion) : condition de course dans le gestionnaire de signal",
+      "Type": "CVE",
+      "Source": "NVD",
+      "Gravité": "Haute",
+      "CVSS": 8.1,
+      "EPSS": 0.35,
+      "KEV": false,
+      "Date": "2024-07-01",
+      "Lien": "https://nvd.nist.gov/vuln/detail/CVE-2024-6387",
+      "Résumé": "Régression dans sshd (glibc Linux) pouvant permettre une exécution de code à distance non authentifiée, difficile à exploiter en pratique.",
+      "rel": {
+        "exigences": ["EX-06"],
+        "risques": ["R-EDGE"]
+      }
+    },
+    {
+      "id": "CVE-2024-3094",
+      "Titre": "CVE-2024-3094 - xz/liblzma : porte dérobée dans la chaîne d'approvisionnement",
+      "Type": "CVE",
+      "Source": "NVD",
+      "Gravité": "Haute",
+      "CVSS": 10.0,
+      "EPSS": 0.12,
+      "KEV": false,
+      "Date": "2024-03-29",
+      "Lien": "https://nvd.nist.gov/vuln/detail/CVE-2024-3094",
+      "Résumé": "Code malveillant introduit dans les archives amont de xz 5.6.0 et 5.6.1, détecté avant une diffusion large dans les distributions stables.",
+      "rel": {
+        "exigences": ["EX-05"],
+        "risques": ["R-SUPPLY"]
+      }
+    },
+    {
+      "id": "ATT-2023-CL0P-MOVEIT",
+      "Titre": "Campagne d'exfiltration massive via MOVEit Transfer attribuée au groupe Cl0p (2023)",
+      "Type": "Cyberattaque",
+      "Source": "Autre",
+      "Gravité": "Critique",
+      "KEV": false,
+      "Date": "2023-06-01",
+      "Résumé": "Exploitation à grande échelle de CVE-2023-34362 pour voler des données sur des centaines d'organisations, suivie d'extorsion sans chiffrement.",
+      "rel": {
+        "exigences": ["EX-07"],
+        "risques": ["R-EXFIL", "R-NOTIF"]
+      }
+    },
+    {
+      "id": "RGPD-2016-679",
+      "Titre": "Règlement (UE) 2016/679 (RGPD) - articles 32 à 34 : sécurité et violations de données",
+      "Type": "Loi-Avis",
+      "Source": "EUR-Lex",
+      "Gravité": "Haute",
+      "KEV": false,
+      "Date": "2016-04-27",
+      "Lien": "https://eur-lex.europa.eu/eli/reg/2016/679/oj",
+      "Résumé": "Obligation de sécurité adaptée au risque (art. 32), notification à l'autorité sous 72 h (art. 33) et information des personnes en cas de risque élevé (art. 34).",
+      "rel": {
+        "exigences": ["EX-02", "EX-04"],
+        "risques": ["R-NOTIF", "R-HEALTH"],
+        "jurisprudence": ["J-DEDALUS-2022", "J-SLIMPAY-2021", "J-CJUE-C340-21"]
+      }
+    },
+    {
+      "id": "NIS2-2022-2555",
+      "Titre": "Directive (UE) 2022/2555 (NIS 2) - gestion des risques et notification des incidents",
+      "Type": "Loi-Avis",
+      "Source": "EUR-Lex",
+      "Gravité": "Haute",
+      "KEV": false,
+      "Date": "2022-12-14",
+      "Lien": "https://eur-lex.europa.eu/eli/dir/2022/2555/oj",
+      "Résumé": "Mesures de gestion des risques de cybersécurité (art. 21) et notification des incidents importants au CSIRT ou à l'autorité compétente (art. 23).",
+      "rel": {
+        "exigences": ["EX-08", "EX-05"]
+      }
+    }
+  ],
+  "exigences": [
+    {
+      "id": "EX-01",
+      "Libellé": "Appliquer sous 72 h les correctifs des vulnérabilités KEV sur les équipements exposés à Internet",
+      "Statut validation": "Validée",
+      "Proposé par": "Agent",
+      "Décidé par": "Joseph Gomez",
+      "Décidé le": "2026-11-30",
+      "rel": {
+        "controles": ["C-PATCH", "C-VULN"],
+        "lots": ["L-01"]
+      }
+    },
+    {
+      "id": "EX-02",
+      "Libellé": "Chiffrer au repos les données personnelles stockées sur les plateformes de transfert de fichiers",
+      "Statut validation": "À valider",
+      "Proposé par": "Agent",
+      "rel": {
+        "controles": ["C-CRYPTO"],
+        "lots": ["L-02"]
+      }
+    },
+    {
+      "id": "EX-03",
+      "Libellé": "Révoquer toutes les sessions actives après correction d'une fuite de jetons de session",
+      "Statut validation": "À valider",
+      "Proposé par": "Agent",
+      "rel": {
+        "controles": ["C-IAM", "C-MFA"],
+        "lots": ["L-04"]
+      }
+    },
+    {
+      "id": "EX-04",
+      "Libellé": "Notifier la CNIL sous 72 h et informer les personnes en cas de violation à risque élevé",
+      "Statut validation": "À valider",
+      "Proposé par": "Humain",
+      "rel": {
+        "controles": ["C-GOV"],
+        "lots": ["L-03"]
+      }
+    },
+    {
+      "id": "EX-05",
+      "Libellé": "Vérifier l'intégrité et la provenance des dépendances logicielles (SBOM, signatures)",
+      "Statut validation": "À valider",
+      "Proposé par": "Agent",
+      "rel": {
+        "controles": ["C-SUPPLY", "C-VULN"]
+      }
+    },
+    {
+      "id": "EX-06",
+      "Libellé": "Désactiver le service SSH sur l'ensemble des serveurs",
+      "Statut validation": "Rejetée",
+      "Commentaire relecteur": "Disproportionné : mettre à jour OpenSSH et restreindre l'exposition de sshd plutôt que supprimer l'accès d'administration.",
+      "Proposé par": "Agent",
+      "Décidé par": "Joseph Gomez",
+      "Décidé le": "2026-11-30",
+      "rel": {
+        "controles": ["C-PATCH", "C-SEG"]
+      }
+    },
+    {
+      "id": "EX-07",
+      "Libellé": "Détecter et bloquer les exfiltrations massives de données sur les flux sortants",
+      "Statut validation": "À valider",
+      "Proposé par": "Agent",
+      "rel": {
+        "controles": ["C-DLP", "C-LOG"],
+        "lots": ["L-02"]
+      }
+    },
+    {
+      "id": "EX-08",
+      "Libellé": "Notifier les incidents importants au CSIRT selon les délais NIS 2 (alerte 24 h, notification 72 h)",
+      "Statut validation": "Corrigée",
+      "Commentaire relecteur": "Libellé précisé avec les délais de l'article 23.",
+      "Proposé par": "Agent",
+      "Décidé par": "Joseph Gomez",
+      "Décidé le": "2026-11-30",
+      "rel": {
+        "controles": ["C-GOV", "C-LOG"],
+        "lots": ["L-03"]
+      }
+    }
+  ],
+  "controles": [
+    {"id": "C-PATCH", "Nom": "Gestion des correctifs priorisée par KEV et EPSS", "Catégorie": "Gestion des correctifs", "Type": "Technique", "Référentiel": "ISO/IEC 27001:2022 A.8.8", "rel": {"risques": ["R-EDGE", "R-EXFIL"]}},
+    {"id": "C-VULN", "Nom": "Scan de vulnérabilités continu des actifs exposés", "Catégorie": "Gestion des vulnérabilités", "Type": "Technique", "Référentiel": "ISO/IEC 27001:2022 A.8.8", "rel": {"risques": ["R-EDGE", "R-SUPPLY"]}},
+    {"id": "C-CRYPTO", "Nom": "Chiffrement des données au repos avec gestion des clés", "Catégorie": "Chiffrement", "Type": "Technique", "Référentiel": "ISO/IEC 27001:2022 A.8.24", "rel": {"risques": ["R-EXFIL", "R-HEALTH"]}},
+    {"id": "C-IAM", "Nom": "Révocation des sessions et rotation des secrets", "Catégorie": "IAM", "Type": "Technique", "Référentiel": "ISO/IEC 27001:2022 A.5.18", "rel": {"risques": ["R-SESSION"]}},
+    {"id": "C-MFA", "Nom": "Authentification multifacteur sur les accès distants", "Catégorie": "MFA", "Type": "Technique", "Référentiel": "ISO/IEC 27001:2022 A.8.5", "rel": {"risques": ["R-SESSION"]}},
+    {"id": "C-DLP", "Nom": "Prévention des fuites de données sur les flux sortants", "Catégorie": "DLP", "Type": "Technique", "Référentiel": "ISO/IEC 27001:2022 A.8.12", "rel": {"risques": ["R-EXFIL"]}},
+    {"id": "C-LOG", "Nom": "Journalisation centralisée et détection d'anomalies", "Catégorie": "Journalisation et détection", "Type": "Technique", "Référentiel": "ISO/IEC 27001:2022 A.8.15, A.8.16", "rel": {"risques": ["R-EXFIL", "R-NOTIF"]}},
+    {"id": "C-GOV", "Nom": "Procédure de gestion et de notification des violations", "Catégorie": "Gouvernance et conformité", "Type": "Organisationnel", "Référentiel": "ISO/IEC 27001:2022 A.5.24 à A.5.26", "rel": {"risques": ["R-NOTIF"]}},
+    {"id": "C-SUPPLY", "Nom": "Contrôle de la chaîne d'approvisionnement logicielle", "Catégorie": "Gestion des tiers", "Type": "Organisationnel", "Référentiel": "ISO/IEC 27001:2022 A.5.21", "rel": {"risques": ["R-SUPPLY", "R-HEALTH"]}},
+    {"id": "C-SEG", "Nom": "Segmentation et restriction d'exposition des services d'administration", "Catégorie": "Segmentation réseau", "Type": "Technique", "Référentiel": "ISO/IEC 27001:2022 A.8.22", "rel": {"risques": ["R-EDGE"]}},
+    {"id": "C-BACKUP", "Nom": "Sauvegardes hors ligne testées", "Catégorie": "Sauvegardes", "Type": "Technique", "Référentiel": "ISO/IEC 27001:2022 A.8.13"}
+  ],
+  "risques": [
+    {"id": "R-EXFIL", "Scénario": "Exfiltration de données personnelles via une plateforme de transfert de fichiers vulnérable", "Impact": "Critique", "Probabilité": "Élevée", "Données concernées": ["Données personnelles", "Données financières"], "rel": {"jurisprudence": ["J-CJUE-C340-21"]}},
+    {"id": "R-EDGE", "Scénario": "Compromission d'un équipement de bordure (VPN, pare-feu) ouvrant l'accès au SI", "Impact": "Critique", "Probabilité": "Élevée", "Données concernées": ["Données personnelles", "Identifiants et secrets"]},
+    {"id": "R-SESSION", "Scénario": "Usurpation de sessions d'administration via des jetons volés", "Impact": "Élevé", "Probabilité": "Moyenne", "Données concernées": ["Identifiants et secrets"]},
+    {"id": "R-SUPPLY", "Scénario": "Porte dérobée introduite par une dépendance open source compromise", "Impact": "Critique", "Probabilité": "Faible", "Données concernées": ["Propriété intellectuelle", "Identifiants et secrets"]},
+    {"id": "R-NOTIF", "Scénario": "Défaut de notification d'une violation dans les délais légaux", "Impact": "Élevé", "Probabilité": "Moyenne", "Données concernées": ["Données personnelles"], "rel": {"jurisprudence": ["J-SLIMPAY-2021"]}},
+    {"id": "R-HEALTH", "Scénario": "Fuite de données de santé lors d'une migration logicielle confiée à un sous-traitant", "Impact": "Critique", "Probabilité": "Moyenne", "Données concernées": ["Données de santé", "Données sensibles (art. 9)"], "rel": {"jurisprudence": ["J-DEDALUS-2022"]}}
+  ],
+  "jurisprudence": [
+    {
+      "id": "J-DEDALUS-2022",
+      "Décision": "CNIL, formation restreinte, 15 avril 2022 - Dedalus Biologie : fuite de données de santé (art. 28, 29 et 32 RGPD)",
+      "Autorité": "CNIL",
+      "Montant": 1500000,
+      "Date": "2022-04-15"
+    },
+    {
+      "id": "J-SLIMPAY-2021",
+      "Décision": "CNIL, délibération SAN-2021-020, 28 décembre 2021 - Slimpay : défaut de sécurité et d'information des personnes (art. 28, 32 et 34 RGPD)",
+      "Autorité": "CNIL",
+      "Montant": 180000,
+      "Date": "2021-12-28"
+    },
+    {
+      "id": "J-CJUE-C340-21",
+      "Décision": "CJUE, 14 décembre 2023, C-340/21, Natsionalna agentsia za prihodite : la crainte d'un usage abusif après une cyberattaque peut constituer un préjudice moral",
+      "Autorité": "CJUE",
+      "Date": "2023-12-14",
+      "Lien": "https://curia.europa.eu/juris/liste.jsf?num=C-340/21"
+    }
+  ],
+  "lots": [
+    {"id": "L-01", "Nom": "Campagne de correctifs des équipements exposés", "Responsable": "RSSI", "Échéance": "2026-12-18", "Avancement": 0.4, "Statut": "En cours"},
+    {"id": "L-02", "Nom": "Déploiement DLP et chiffrement sur la plateforme d'échange de fichiers", "Responsable": "Équipe Data Protection", "Échéance": "2027-01-31", "Avancement": 0.1, "Statut": "À faire"},
+    {"id": "L-03", "Nom": "Procédure unifiée de notification des violations (RGPD art. 33-34, NIS 2 art. 23)", "Responsable": "DPO", "Échéance": "2026-12-15", "Avancement": 0.75, "Statut": "En cours"},
+    {"id": "L-04", "Nom": "Revue des sessions et rotation des secrets après incident", "Responsable": "Équipe IAM", "Échéance": "2026-11-28", "Avancement": 0.2, "Statut": "Bloqué"}
+  ]
+}
