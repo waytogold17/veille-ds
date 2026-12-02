@@ -19,6 +19,7 @@ import httpx
 from veille import __version__
 
 USER_AGENT = f"veille-ds/{__version__} (EPITA course project; CVE watch)"
+MAX_RESPONSE_BYTES = 64 * 1024 * 1024  # a full NVD page is well below this
 
 
 class SourceError(RuntimeError):
@@ -74,6 +75,8 @@ class Http:
                 last = exc
             else:
                 if resp.status_code < 400:
+                    if len(resp.content) > MAX_RESPONSE_BYTES:
+                        raise SourceError(f"GET {url}: response larger than {MAX_RESPONSE_BYTES} bytes")
                     return resp.text
                 last = SourceError(f"GET {url} -> HTTP {resp.status_code}")
                 if resp.status_code not in (429, 500, 502, 503, 504):

@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
 
+from veille.security import safe_url
+
 RICH_TEXT_CHUNK = 2000  # Notion limit per rich_text object
 
 # Shared vocabularies --------------------------------------------------------
@@ -278,7 +280,8 @@ def encode_value(ptype: str, value: Any) -> dict[str, Any]:
     if ptype == "date":
         return {"date": {"start": _iso(value)} if value else None}
     if ptype == "url":
-        return {"url": value or None}
+        # Only http(s) links reach Notion: feeds are untrusted (javascript:, data: ...).
+        return {"url": safe_url(value)}
     if ptype == "relation":
         return {"relation": [{"id": pid} for pid in (value or [])]}
     if ptype == "people":

@@ -226,7 +226,25 @@ class NotionClient:
     def update_page(self, page_id: str, properties: dict[str, Any]) -> dict[str, Any]:
         return self._request("PATCH", f"/v1/pages/{page_id}", {"properties": properties})
 
+    def create_child_page(self, parent_page_id: str, title: str) -> dict[str, Any]:
+        body = {
+            "parent": {"type": "page_id", "page_id": parent_page_id},
+            "properties": {"title": {"title": [{"type": "text", "text": {"content": title}}]}},
+        }
+        return self._request("POST", "/v1/pages", body)
+
     # -- blocks / search --------------------------------------------------
+
+    def append_paragraphs(self, block_id: str, lines: list[str]) -> dict[str, Any]:
+        children = [
+            {
+                "object": "block",
+                "type": "paragraph",
+                "paragraph": {"rich_text": [{"type": "text", "text": {"content": line[:2000]}}]},
+            }
+            for line in lines
+        ]
+        return self._request("PATCH", f"/v1/blocks/{block_id}/children", {"children": children})
 
     def list_children(self, block_id: str) -> Iterator[dict[str, Any]]:
         cursor: str | None = None

@@ -30,9 +30,9 @@ class Gaps:
 
 def sorted_textes(store: Store) -> list[Record]:
     return sorted(
-        store.list("textes"),
+        store.records("textes"),
         key=lambda r: (
-            GRAVITE_ORDER.get(r.props.get("Gravité"), 9),
+            GRAVITE_ORDER.get(str(r.props.get("Gravité")), 9),
             str(r.props.get("Date") or ""),
         ),
         reverse=False,
@@ -41,10 +41,10 @@ def sorted_textes(store: Store) -> list[Record]:
 
 def gaps(store: Store) -> Gaps:
     g = Gaps()
-    for t in store.list("textes"):
+    for t in store.records("textes"):
         if t.props.get("Gravité") in ("Critique", "Haute") and not store.related("textes", t.key, "exigences"):
             g.textes_sans_exigence.append(t)
-    for e in store.list("exigences"):
+    for e in store.records("exigences"):
         if e.props.get("Statut validation") == "Rejetée":
             continue
         if not store.related("exigences", e.key, "controles"):
@@ -53,7 +53,7 @@ def gaps(store: Store) -> Gaps:
             "exigences", e.key, "lots"
         ):
             g.validees_sans_lot.append(e)
-    for r in store.list("risques"):
+    for r in store.records("risques"):
         if not store.related("risques", r.key, "controles"):
             g.risques_sans_controle.append(r)
     return g
@@ -62,7 +62,7 @@ def gaps(store: Store) -> Gaps:
 def lot_rows(store: Store, today: date | None = None) -> list[dict[str, Any]]:
     today = today or date.today()
     rows = []
-    for lot in store.list("lots"):
+    for lot in store.records("lots"):
         p = lot.props
         due = p.get("Échéance")
         progress = float(p.get("Avancement") or 0)
@@ -91,10 +91,10 @@ def lot_rows(store: Store, today: date | None = None) -> list[dict[str, Any]]:
 
 
 def kpis(store: Store) -> dict[str, Any]:
-    exigences = store.list("exigences")
+    exigences = store.records("exigences")
     statuses = [e.props.get("Statut validation") for e in exigences]
     decided = sum(s in ("Validée", "Corrigée", "Rejetée") for s in statuses)
-    textes = store.list("textes")
+    textes = store.records("textes")
     lots = lot_rows(store)
     return {
         "textes": len(textes),
@@ -137,7 +137,7 @@ def matrix_dot(store: Store, *, only_keys: set[str] | None = None) -> str:
         return f"{rec.key}\\n{title[:38]}{'…' if len(title) > 38 else ''}"
 
     for base, fill in colors.items():
-        for rec in store.list(base):
+        for rec in store.records(base):
             if not keep(rec.key):
                 continue
             border = ', color="#dc2626", penwidth=2' if rec.key in red else ""
@@ -158,7 +158,7 @@ def matrix_dot(store: Store, *, only_keys: set[str] | None = None) -> str:
         style = (
             ' [style=dashed, color="#9ca3af"]' if (a, b) in (("textes", "risques"), ("textes", "jurisprudence")) else ""
         )
-        for rec in store.list(a):
+        for rec in store.records(a):
             if not keep(rec.key):
                 continue
             for k in rec.rels.get(b, []):

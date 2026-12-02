@@ -22,3 +22,34 @@ def test_cli_end_to_end_offline(monkeypatch, tmp_path, capsys):
     assert main(["export-audit"]) == 0
     lines = capsys.readouterr().out.strip().splitlines()
     assert all(json.loads(line)["hash"] for line in lines)
+
+
+def test_cli_hash_password_and_gen_key(monkeypatch, capsys):
+    from veille.security import parse_users, verify_password
+
+    monkeypatch.setattr("builtins.input", lambda _: "joseph")
+    monkeypatch.setattr("getpass.getpass", lambda _: "a-long-passphrase")
+    assert main(["hash-password"]) == 0
+    line = capsys.readouterr().out.strip()
+    users = parse_users(line)
+    assert verify_password("a-long-passphrase", users["joseph"])
+    monkeypatch.setattr("getpass.getpass", lambda _: "short")
+    assert main(["hash-password"]) == 2
+    assert main(["gen-key"]) == 0
+    assert len(capsys.readouterr().out.strip()) >= 40
+
+
+def test_cli_verify_audit_fails_on_tampering(monkeypatch, tmp_path, capsys):
+    import sqlite3
+
+    monkeypatch.setenv("VEILLE_OFFLINE", "true")
+    monkeypatch.setenv("VEILLE_STATE_DIR", str(tmp_path))
+    monkeypatch.setenv("AUDIT_KEY", "k" * 32)
+    assert main(["status"]) == 0
+    raw = sqlite3.connect(tmp_path / "veille.db")
+    raw.execute("UPDATE audit SET actor = 'mallory' WHERE seq = 1")
+    raw.commit()
+    raw.close()
+    capsys.readouterr()
+    assert main(["verify-audit"]) == 1
+    assert "BROKEN at seq 1" in capsys.readouterr().out

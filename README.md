@@ -111,16 +111,30 @@ Moteurs, dans l'ordre : **OpenRouter** → **Ollama** (local) → **règles dét
 ## Traçabilité et synchronisation
 
 - **Store SQLite** (`.veille/veille.db`) : une décision = **une transaction** (enregistrement + entrée d'audit + entrée de file). Pas de JSON corrompu en cas d'interruption.
-- **Journal d'audit chaîné SHA-256** : qui, quand, action, avant et après (statut, libellé, commentaire). La moindre modification hors application est détectée (`python3 -m veille verify-audit`, ou l'indicateur dans l'app). Export en JSONL.
+- **Journal d'audit chaîné** : qui, quand, action, avant et après (statut, libellé, commentaire), méthode d'authentification. Avec `AUDIT_KEY`, chaque entrée est un **HMAC-SHA256** : même un accès complet au fichier ne permet pas de recalculer une chaîne valide. La tête de chaîne est **ancrée dans Notion** après chaque synchro, ce qui détecte une troncature ou une réécriture complète. Vérification : `python3 -m veille verify-audit` ou l'indicateur dans l'app. Export en JSONL.
 - **File de synchronisation (outbox)** : chaque changement est mis en file puis poussé vers Notion. Le statut est visible dans l'app : synchronisé, en attente, échec ou conflit.
   - Nouvel essai automatique avec backoff sur 429, 409 et 5xx (en-tête `Retry-After` respecté).
   - Les erreurs de validation Notion apparaissent avec leur message.
   - En hors-ligne, tout est conservé et poussé à la reconnexion.
 - **Détection de conflit champ par champ** : avant d'écraser un champ, l'app relit la page Notion. Si quelqu'un l'a modifiée entre-temps, la décision passe en « conflit » et le relecteur choisit de garder sa décision ou la version Notion. `last_edited_time` seul ne suffit pas : Notion l'arrondit à la minute.
 
+## Sécurité
+
+Le détail est dans [`SECURITY.md`](SECURITY.md) (mesures et durcissement) et dans [`docs/threat-model.md`](docs/threat-model.md) : un modèle de menaces **STRIDE + OWASP Top 10 LLM 2025** où chaque menace est reliée à sa mesure et au test qui la prouve.
+
+| Brique | Mise en œuvre |
+|---|---|
+| Authentification | Comptes relecteurs PBKDF2 (`python3 -m veille hash-password`), verrouillage après 5 échecs, expiration de session ; l'identifiant authentifié devient l'auteur de la décision (non-répudiation) |
+| Journal | HMAC-SHA256 (`AUDIT_KEY`), algorithme scellé, ancrage externe dans Notion |
+| IA | Anti-injection, sortie validée par schéma, l'agent ne fait que proposer, **inventaire interne jamais envoyé au LLM** |
+| Entrées externes | Liens `http(s)` seulement (refus de `javascript:` et `data:`), Markdown échappé dans l'app, le rapport et les alertes, RSS sans `DOCTYPE`, taille de réponse plafonnée |
+| CI | Job `security` : `pip-audit`, gitleaks (historique complet), règles SAST ; `mypy` ; couverture minimale de 80 % ; actions épinglées par SHA ; Dependabot |
+
+Sans compte configuré, l'app tourne en **mode démo** (identité déclarative, marquée `auth: none` dans le journal). En production : `VEILLE_USERS`, `VEILLE_REQUIRE_AUTH=true` et `AUDIT_KEY` (voir `.env.example`).
+
 ## Agent planifié
 
-`.github/workflows/veille.yml` lance `python -m veille run` (collecte, rédaction, synchro) chaque jour ouvré et publie le rapport dans le résumé du job. Notion sert de source de vérité : chaque exécution commence par le lire, donc aucun état n'est conservé sur le runner. Il suffit de configurer les secrets du dépôt (`NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`, et en option `NVD_API_KEY`, `OPENROUTER_API_KEY`, `ALERT_WEBHOOK_URL`).
+`.github/workflows/veille.yml` lance `python -m veille run` (collecte, rédaction, synchro) chaque jour ouvré et publie le rapport dans le résumé du job. Notion sert de source de vérité : chaque exécution commence par le lire, donc aucun état n'est conservé sur le runner. Il suffit de configurer les secrets du dépôt (`NOTION_TOKEN`, `NOTION_PARENT_PAGE_ID`, `AUDIT_KEY`, et en option `NVD_API_KEY`, `OPENROUTER_API_KEY`, `ALERT_WEBHOOK_URL`). Chaque exécution a sa propre chaîne d'audit, ancrée dans la même page Notion sous un identifiant de chaîne distinct.
 
 ## Ligne de commande
 
@@ -128,7 +142,10 @@ Moteurs, dans l'ordre : **OpenRouter** → **Ollama** (local) → **règles dét
 python3 -m veille status         # mode, file de synchro, intégrité du journal
 python3 -m veille run            # collect + draft + push
 python3 -m veille collect | draft | pull | push
-python3 -m veille verify-audit   # code retour 1 si la chaîne est rompue
+python3 -m veille verify-audit   # chaîne + ancres Notion ; code retour 1 si un écart est trouvé
+python3 -m veille anchor-audit   # ancre la tête de chaîne dans Notion
+python3 -m veille hash-password  # crée un compte relecteur pour VEILLE_USERS
+python3 -m veille gen-key        # génère une AUDIT_KEY
 python3 -m veille export-audit > audit.jsonl
 python3 -m veille report > rapport.md   # rapport de veille pour un COMEX
 ```
@@ -142,7 +159,8 @@ python3 -m veille report > rapport.md   # rapport de veille pour un COMEX
 | Sauvegarde locale puis PATCH, réponse ignorée | Local et Notion divergent sans que personne le voie | Outbox, nouvel essai automatique, statut visible, conflits détectés |
 | Corriger écrase l'ancien libellé | Aucun historique | Libellé avant et après dans le journal chaîné |
 | Aucun auteur ni horodatage | Décision non auditable | Relecteur obligatoire, `Décidé par`, `Décidé le`, audit horodaté (UTC) |
-| Token saisi dans l'interface | Risque de fuite | `.env`, variables d'environnement ou `st.secrets`, ignorés par git |
+| Token saisi dans l'interface | Risque de fuite | `.env`, variables d'environnement ou `st.secrets`, ignorés par git ; gitleaks en CI |
+| Relecteur non identifié | Répudiation possible | Comptes authentifiés, journal HMAC ancré dans Notion |
 | Écriture JSON non atomique | Fichier corrompu | Transactions SQLite (WAL) |
 | Aucun agent | Le sujet demande un agent de veille | Collecteur et rédacteur autonomes, planifiables |
 
@@ -156,6 +174,8 @@ src/veille/
   store.py                  SQLite store, hash-chained audit log, outbox
   views.py                  read models: KPIs, coverage gaps, Graphviz matrix
   report.py                 executive Markdown report
+  security.py, auth.py      URL allow-list, Markdown escaping, PBKDF2 accounts, lockout
+  audit_anchor.py           external anchoring of the audit chain in Notion
   pipeline.py, __main__.py  agent loop and CLI
   scoring.py, inventory.py  priority score, asset inventory
   alerts.py                 webhook + log alerts
@@ -165,14 +185,18 @@ src/veille/
   notion/                   client.py (2025-09-03), schema.py, registry.py, setup.py, sync.py
 scripts/setup_notion.py     creates / repairs the 6 related bases
 fixtures/                   demo.json, inventory.toml, samples/ (offline source snapshots)
-tests/                      94 tests, in-memory fake Notion API, Streamlit AppTest
+tests/                      127 tests, in-memory fake Notion API, Streamlit AppTest
+docs/threat-model.md        STRIDE + OWASP LLM Top 10 threat model
+SECURITY.md                 security policy and hardening guide
 ```
 
 ## Tests
 
 ```bash
-make test    # 94 tests, 100 % hors-ligne
-make lint
+make test    # 127 tests, 100 % hors-ligne
+make lint    # ruff
+mypy         # typage
+pytest --cov # couverture (seuil 80 %)
 ```
 
 Les tests tournent contre un **faux Notion en mémoire**, strict comme le vrai : version d'API, `initial_data_source`, parent `data_source_id`, type `title`, relations inverses renommées. Ils couvrent :
@@ -181,7 +205,8 @@ Les tests tournent contre un **faux Notion en mémoire**, strict comme le vrai :
 - les conflits et les nouveaux essais ;
 - l'altération du journal ;
 - le collecteur (périmètre, score, idempotence, panne d'une source) ;
-- les garde-fous LLM (injection, sortie invalide, repli) ;
+- les garde-fous LLM (injection, sortie invalide, repli, inventaire non transmis) ;
+- la sécurité : liens dangereux, injection Markdown, HMAC, rétrogradation, ancrage, connexion et verrouillage ;
 - la boucle complète vers Notion ;
 - les 4 vues Streamlit.
 
@@ -215,8 +240,9 @@ Les tests tournent contre un **faux Notion en mémoire**, strict comme le vrai :
 
    Montrer la preuve affichée : valeur relue en local et dans Notion.
 5. Dans Notion, modifier le statut d'une exigence, puis décider dans l'app : conflit détecté, résolution.
-6. Journal d'audit « intègre ». Modifier une ligne de la base SQLite à la main : l'app affiche « chaîne rompue ».
+6. Journal d'audit « intègre ». Modifier une ligne de la base SQLite à la main : l'app affiche « chaîne rompue ». Avec `AUDIT_KEY`, montrer que même une chaîne entièrement recalculée est rejetée, puis « Vérifier les ancres Notion ».
 7. Vue 4 : lot en retard, mise à jour de l'avancement, téléchargement du rapport.
+8. Sécurité : relancer avec `VEILLE_USERS` défini. Écran de connexion, 5 échecs puis verrouillage, et la décision est signée par l'identifiant authentifié (`auth: password` dans le journal).
 
 ## Limites connues
 

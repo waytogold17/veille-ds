@@ -224,7 +224,7 @@ def test_output_validator_rejects_bad_proposals(mutate):
 
 def test_rules_engine_output_is_valid(veille, http):
     collect(veille, http)
-    for t in veille.store.list("textes"):
+    for t in veille.store.records("textes"):
         RulesEngine().propose(t.key, t.props)
 
 

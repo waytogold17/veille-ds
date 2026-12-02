@@ -13,9 +13,11 @@ lists of record keys (the "ID externe").
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import sqlite3
 import threading
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -26,6 +28,8 @@ from typing import Any
 from veille.notion.schema import BASES, BASES_BY_KEY, RELATIONS
 
 GENESIS_HASH = "0" * 64
+ALG_SHA256 = "sha256"
+ALG_HMAC = "hmac-sha256"
 _A_SIDE = {(r.a, r.b) for r in RELATIONS}
 
 SCHEMA_SQL = """
@@ -117,9 +121,10 @@ class AuditEntry:
     meta: Any
     prev_hash: str
     hash: str
+    alg: str = ALG_SHA256
 
     def body(self) -> dict[str, Any]:
-        return {
+        body = {
             "seq": self.seq,
             "ts": self.ts,
             "actor": self.actor,
@@ -131,9 +136,32 @@ class AuditEntry:
             "meta": self.meta,
             "prev_hash": self.prev_hash,
         }
+        # The algorithm is sealed in keyed entries, so it cannot be swapped silently.
+        # Plain sha256 entries keep the original body for backward compatibility.
+        if self.alg != ALG_SHA256:
+            body["alg"] = self.alg
+        return body
 
-    def compute_hash(self) -> str:
-        return hashlib.sha256(_dump(self.body()).encode("utf-8")).hexdigest()
+    def compute_hash(self, key: bytes | None = None) -> str:
+        data = _dump(self.body()).encode("utf-8")
+        if self.alg == ALG_HMAC:
+            if not key:
+                raise AuditKeyMissing("AUDIT_KEY is required to verify HMAC entries")
+            return hmac.new(key, data, hashlib.sha256).hexdigest()
+        return hashlib.sha256(data).hexdigest()
+
+
+class AuditKeyMissing(RuntimeError):
+    pass
+
+
+@dataclass
+class AuditCheck:
+    ok: bool
+    broken_at: int | None
+    checked: int
+    reason: str = ""
+    keyed: int = 0
 
 
 @dataclass
@@ -153,8 +181,11 @@ class OutboxItem:
 
 
 class Store:
-    def __init__(self, path: Path | str) -> None:
+    def __init__(self, path: Path | str, *, audit_key: str | bytes | None = None) -> None:
         self.path = Path(path)
+        # With a key, new audit entries are HMAC-SHA256: someone who can edit the
+        # database file cannot recompute a valid chain without the key.
+        self._audit_key = audit_key.encode("utf-8") if isinstance(audit_key, str) else audit_key
         if str(path) != ":memory:":
             self.path.parent.mkdir(parents=True, exist_ok=True)
         # Streamlit reruns scripts in worker threads: one connection guarded by a lock.
@@ -164,6 +195,13 @@ class Store:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA_SQL)
+        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(audit)").fetchall()}
+        if "alg" not in columns:  # migration for stores created before keyed audit
+            self._conn.execute(f"ALTER TABLE audit ADD COLUMN alg TEXT NOT NULL DEFAULT '{ALG_SHA256}'")
+
+    @property
+    def audit_keyed(self) -> bool:
+        return bool(self._audit_key)
 
     def close(self) -> None:
         self._conn.close()
@@ -213,7 +251,7 @@ class Store:
         row = self._conn.execute("SELECT * FROM records WHERE base = ? AND key = ?", (base, key)).fetchone()
         return self._row_to_record(row) if row else None
 
-    def list(self, base: str) -> list[Record]:
+    def records(self, base: str) -> list[Record]:
         rows = self._conn.execute("SELECT * FROM records WHERE base = ? ORDER BY key", (base,)).fetchall()
         return [self._row_to_record(r) for r in rows]
 
@@ -223,10 +261,10 @@ class Store:
 
     def count(self, base: str | None = None) -> int:
         if base:
-            sql, args = "SELECT COUNT(*) FROM records WHERE base = ?", (base,)
+            row = self._conn.execute("SELECT COUNT(*) FROM records WHERE base = ?", (base,)).fetchone()
         else:
-            sql, args = "SELECT COUNT(*) FROM records", ()
-        return int(self._conn.execute(sql, args).fetchone()[0])
+            row = self._conn.execute("SELECT COUNT(*) FROM records").fetchone()
+        return int(row[0])
 
     def save(self, record: Record, conn: sqlite3.Connection) -> None:
         record.updated_at = utcnow()
@@ -259,7 +297,7 @@ class Store:
             keys = (rec.rels.get(target) or []) if rec else []
             return [r for k in keys if (r := self.get(target, k))]
         if (target, base) in _A_SIDE:
-            return [r for r in self.list(target) if key in (r.rels.get(base) or [])]
+            return [r for r in self.records(target) if key in (r.rels.get(base) or [])]
         return []
 
     def link(self, a_base: str, a_key: str, b_base: str, b_key: str) -> Record:
@@ -303,11 +341,12 @@ class Store:
             meta=meta,
             prev_hash=last["hash"] if last else GENESIS_HASH,
             hash="",
+            alg=ALG_HMAC if self._audit_key else ALG_SHA256,
         )
-        entry.hash = entry.compute_hash()
+        entry.hash = entry.compute_hash(self._audit_key)
         conn.execute(
             "INSERT INTO audit (seq, ts, actor, action, base, key, before, after, meta, "
-            "prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "prev_hash, hash, alg) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 entry.seq,
                 entry.ts,
@@ -320,6 +359,7 @@ class Store:
                 _dump(meta),
                 entry.prev_hash,
                 entry.hash,
+                entry.alg,
             ),
         )
         return entry
@@ -346,23 +386,54 @@ class Store:
                 meta=_load(r["meta"]),
                 prev_hash=r["prev_hash"],
                 hash=r["hash"],
+                alg=r["alg"],
             )
             for r in self._conn.execute(sql, args).fetchall()
         ]
 
-    def verify_audit(self) -> tuple[bool, int | None, int]:
-        """Walk the chain. Returns (ok, first_broken_seq, entries_checked)."""
+    def check_audit(self) -> AuditCheck:
+        """Walk the chain and report the first problem, if any."""
         prev = GENESIS_HASH
+        keyed = 0
         entries = sorted(self.audit_entries(), key=lambda e: e.seq)
         for expected_seq, entry in enumerate(entries, start=1):
-            if entry.seq != expected_seq or entry.prev_hash != prev or entry.compute_hash() != entry.hash:
-                return False, entry.seq, expected_seq - 1
+            done = expected_seq - 1
+            if entry.seq != expected_seq:
+                return AuditCheck(False, entry.seq, done, "entrée manquante ou insérée", keyed)
+            if entry.prev_hash != prev:
+                return AuditCheck(False, entry.seq, done, "chaînage rompu", keyed)
+            if entry.alg == ALG_SHA256 and keyed:
+                return AuditCheck(False, entry.seq, done, "entrée non signée après des entrées signées", keyed)
+            try:
+                expected = entry.compute_hash(self._audit_key)
+            except AuditKeyMissing:
+                return AuditCheck(False, entry.seq, done, "clé AUDIT_KEY absente : vérification impossible", keyed)
+            if not hmac.compare_digest(expected, entry.hash):
+                return AuditCheck(False, entry.seq, done, "contenu modifié", keyed)
+            keyed += entry.alg == ALG_HMAC
             prev = entry.hash
-        return True, None, len(entries)
+        return AuditCheck(True, None, len(entries), "", keyed)
+
+    def verify_audit(self) -> tuple[bool, int | None, int]:
+        """Compatibility wrapper: (ok, first_broken_seq, entries_checked)."""
+        check = self.check_audit()
+        return check.ok, check.broken_at, check.checked
+
+    def chain_id(self) -> str:
+        """Random identifier of this audit chain, created once per store."""
+        value = self.get_meta("chain_id")
+        if not value:
+            value = uuid.uuid4().hex
+            self.set_meta("chain_id", value)
+        return value
+
+    def last_audit(self) -> AuditEntry | None:
+        entries = self.audit_entries(limit=1)
+        return entries[0] if entries else None
 
     def export_audit_jsonl(self) -> str:
         entries = sorted(self.audit_entries(), key=lambda e: e.seq)
-        return "\n".join(_dump({**e.body(), "hash": e.hash}) for e in entries) + "\n"
+        return "\n".join(_dump({**e.body(), "alg": e.alg, "hash": e.hash}) for e in entries) + "\n"
 
     # -- outbox -------------------------------------------------------------
 
@@ -392,7 +463,7 @@ class Store:
                 now,
             ),
         )
-        return int(cur.lastrowid)
+        return int(cur.lastrowid or 0)
 
     @staticmethod
     def _row_to_outbox(r: sqlite3.Row) -> OutboxItem:

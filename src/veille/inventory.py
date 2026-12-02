@@ -61,7 +61,7 @@ class Inventory:
                 Asset(
                     id=a["id"],
                     name=a.get("name", a["id"]),
-                    cpe=cpe,  # type: ignore[arg-type]
+                    cpe=cpe,
                     kev_vendor=tuple(_norm(x) for x in a.get("kev_vendor", [])),
                     kev_product=tuple(_norm(x) for x in a.get("kev_product", [])),
                     keywords=tuple(_norm(x) for x in a.get("keywords", [])),

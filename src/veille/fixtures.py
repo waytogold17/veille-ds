@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from veille.notion.schema import BASES, BASES_BY_KEY, RELATIONS, Prop
+from veille.security import safe_url
 
 _RESERVED = {"id", "rel"}
 _A_SIDE = {(r.a, r.b) for r in RELATIONS}
@@ -33,6 +34,8 @@ def _check_value(prop: Prop, value: Any) -> str | None:
         return f"{prop.name} must be a number"
     if prop.type == "number" and prop.number_format == "percent" and not 0 <= value <= 1:
         return f"{prop.name} is a percent and must be within [0, 1]"
+    if prop.type == "url" and safe_url(value) is None:
+        return f"{prop.name} must be an http(s) URL"
     if prop.type == "checkbox" and not isinstance(value, bool):
         return f"{prop.name} must be a boolean"
     return None

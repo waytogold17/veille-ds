@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
+from veille.security import md_escape as E
 from veille.store import Store
 from veille.views import gaps, kpis, lot_rows, sorted_textes
 
@@ -42,7 +43,7 @@ def build_report(store: Store, today: date | None = None) -> str:
         epss = f"{float(p['EPSS']):.0%}" if p.get("EPSS") is not None else "-"
         ex = len(store.related("textes", t.key, "exigences"))
         out.append(
-            f"| {p.get('Gravité', '-')} | {t.title.replace('|', '/')} | {p.get('CVSS') or '-'} | "
+            f"| {E(p.get('Gravité', '-'))} | {E(t.title)} | {E(p.get('CVSS') or '-')} | "
             f"{epss} | {'oui' if p.get('KEV') else 'non'} | {ex} |"
         )
     out += [
@@ -55,7 +56,8 @@ def build_report(store: Store, today: date | None = None) -> str:
     for r in lot_rows(store, today):
         etat = "EN RETARD" if r["En retard"] else (r["Statut"] or "-")
         out.append(
-            f"| {r['Nom']} | {r['Responsable'] or '-'} | {r['Échéance'] or '-'} | {_pct(r['Avancement'])} | {etat} |"
+            f"| {E(r['Nom'])} | {E(r['Responsable'] or '-')} | {E(r['Échéance'] or '-')} | "
+            f"{_pct(r['Avancement'])} | {E(etat)} |"
         )
     out += ["", "## Trous de couverture", ""]
     sections = (
@@ -65,7 +67,7 @@ def build_report(store: Store, today: date | None = None) -> str:
         ("Exigences validées sans lot d'action", g.validees_sans_lot),
     )
     for label, items in sections:
-        out.append(f"- {label} : {len(items)}" + (" - " + ", ".join(i.key for i in items[:10]) if items else ""))
+        out.append(f"- {label} : {len(items)}" + (" - " + ", ".join(E(i.key) for i in items[:10]) if items else ""))
     out += ["", "## Dernières décisions humaines", ""]
     decisions = [e for e in store.audit_entries(limit=200) if e.action.startswith("decision:")][:10]
     if not decisions:
@@ -73,9 +75,9 @@ def build_report(store: Store, today: date | None = None) -> str:
     for e in decisions:
         after = e.after or {}
         out.append(
-            f"- {e.ts[:16].replace('T', ' ')} - **{e.actor}** - {e.key} -> "
-            f"{after.get('Statut validation')}"
-            + (f" (« {after.get('Commentaire relecteur')} »)" if after.get("Commentaire relecteur") else "")
+            f"- {e.ts[:16].replace('T', ' ')} - **{E(e.actor)}** - {E(e.key)} -> "
+            f"{E(after.get('Statut validation'))}"
+            + (f" (« {E(after.get('Commentaire relecteur'))} »)" if after.get("Commentaire relecteur") else "")
         )
     out += [
         "",

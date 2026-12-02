@@ -13,8 +13,9 @@ Two independent switches:
 
 from __future__ import annotations
 
+import contextlib
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -58,6 +59,20 @@ def _lookup(name: str, sources: list[dict[str, str]]) -> str | None:
     return None
 
 
+def _users(sources: list[dict[str, str]]) -> dict[str, str]:
+    """Reviewer accounts: VEILLE_USERS="alice:<hash>;bob:<hash>" or a [users] table in st.secrets."""
+    from veille.security import parse_users
+
+    users = parse_users(_lookup("VEILLE_USERS", sources))
+    with contextlib.suppress(Exception):  # no streamlit or no secrets file
+        import streamlit as st
+
+        table = st.secrets.get("users")
+        if table is not None and hasattr(table, "items"):
+            users.update(parse_users(";".join(f"{k}:{v}" for k, v in table.items())))
+    return users
+
+
 @dataclass(frozen=True)
 class Settings:
     notion_token: str | None = None
@@ -74,6 +89,9 @@ class Settings:
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"
     llm_enabled: bool = True
+    audit_key: str | None = None
+    users: dict[str, str] = field(default_factory=dict)
+    require_auth: bool = False
 
     @property
     def notion_enabled(self) -> bool:
@@ -105,4 +123,7 @@ class Settings:
             ollama_host=get("OLLAMA_HOST") or "http://localhost:11434",
             ollama_model=get("OLLAMA_MODEL") or "llama3.1",
             llm_enabled=(get("VEILLE_LLM", "true") or "true").lower() in _TRUE,
+            audit_key=get("AUDIT_KEY"),
+            users=_users(sources),
+            require_auth=(get("VEILLE_REQUIRE_AUTH", "") or "").lower() in _TRUE,
         )

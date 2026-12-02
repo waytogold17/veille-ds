@@ -70,6 +70,8 @@ class FakeNotion:
                 return self._update_page(parts[1], body)
             if parts[0] == "pages" and method == "GET":
                 return self._ok(self._page_obj(parts[1]))
+            if parts[0] == "blocks" and parts[-1] == "children" and method == "PATCH":
+                return self._append_children(parts[1], body)
             if parts[0] == "blocks" and parts[-1] == "children" and method == "GET":
                 return self._ok(
                     {
@@ -198,6 +200,8 @@ class FakeNotion:
 
     def _create_page(self, body: dict) -> httpx.Response:
         parent = body.get("parent", {})
+        if parent.get("type") == "page_id":
+            return self._create_child_page(parent["page_id"], body)
         if parent.get("type") != "data_source_id":
             return _err(400, "validation_error", "parent must be a data_source_id in 2025-09-03")
         ds_id = parent["data_source_id"]
@@ -286,6 +290,37 @@ class FakeNotion:
                 "next_cursor": str(start + size) if more else None,
             }
         )
+
+    def _create_child_page(self, parent_id: str, body: dict) -> httpx.Response:
+        if parent_id not in self.children:
+            return _err(404, "object_not_found", parent_id)
+        page_id = _id()
+        title = body["properties"]["title"]["title"][0]["text"]["content"]
+        self.children[parent_id].append(
+            {
+                "object": "block",
+                "id": page_id,
+                "type": "child_page",
+                "child_page": {"title": title},
+                "archived": False,
+                "in_trash": False,
+            }
+        )
+        self.children[page_id] = []
+        return self._ok({"object": "page", "id": page_id})
+
+    def _append_children(self, block_id: str, body: dict) -> httpx.Response:
+        if block_id not in self.children:
+            return _err(404, "object_not_found", block_id)
+        added = []
+        for child in body.get("children", []):
+            block = copy.deepcopy(child)
+            block["id"] = _id()
+            for rt in block.get(block["type"], {}).get("rich_text", []):
+                rt["plain_text"] = rt["text"]["content"]
+            self.children[block_id].append(block)
+            added.append(block)
+        return self._ok({"object": "list", "results": added})
 
     # -- helpers for assertions -------------------------------------------
 

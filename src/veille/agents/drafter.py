@@ -223,8 +223,14 @@ Règles :
 - Tu ne décides jamais du statut de validation : un humain relit chaque proposition."""
 
 
+# Internal context that must not leave the organisation (OWASP LLM02, data minimisation):
+# the asset inventory and our internal scoring notes are stripped before any LLM call.
+_INTERNAL_SEGMENTS = re.compile(r"\s*\|\s*(Actifs concernés|Priorité)\s*:[^|]*")
+
+
 def build_user_prompt(key: str, props: dict[str, Any]) -> tuple[str, list[str]]:
-    raw = f"Titre : {props.get('Titre', '')}\nRésumé : {props.get('Résumé', '')}"
+    resume = _INTERNAL_SEGMENTS.sub("", str(props.get("Résumé") or ""))
+    raw = f"Titre : {props.get('Titre', '')}\nRésumé : {resume}"
     clean, flags = sanitize_untrusted(raw)
     facts = (
         f"Identifiant : {key}\nType : {props.get('Type')}\nGravité calculée : {props.get('Gravité')}\n"
@@ -352,7 +358,7 @@ def product_hint(key: str, title: str) -> str:
     part = re.sub(r"\[[^\]]*\]|\([^)]*\)", " ", part)
     if " dans " in part:  # CERT-FR style: "Vulnérabilité dans Apache Log4j"
         part = part.split(" dans ", 1)[1]
-    words = []
+    words: list[str] = []
     for w in part.replace("(", " ").replace(")", " ").split():
         if w.lower() in _STOP_WORDS or len(words) >= 4:
             break
@@ -417,7 +423,7 @@ def default_engines(veille: Veille, *, offline: bool) -> list[Engine]:
 
 
 def _control_for(veille: Veille, category: str, conn: Any, result: DraftResult) -> str:
-    for rec in veille.store.list("controles"):
+    for rec in veille.store.records("controles"):
         if rec.props.get("Catégorie") == category:
             return rec.key
     slug = re.sub(
@@ -540,8 +546,8 @@ def draft_pending(
     limit: int = 10,
 ) -> list[DraftResult]:
     """Draft for prioritised texts that have no requirement yet."""
-    results = []
-    for text in veille.store.list("textes"):
+    results: list[DraftResult] = []
+    for text in veille.store.records("textes"):
         if len(results) >= limit:
             break
         if text.props.get("Gravité") not in min_gravites:
